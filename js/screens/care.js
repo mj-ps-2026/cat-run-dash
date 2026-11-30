@@ -628,6 +628,11 @@ function drawCare(dt) {
   const scrollX = game.homeScrollX || 0;
   const lpScreen = lp.x - scrollX;
 
+  // Clean up finished/cancelled gestures even if the box is now clean.
+  if (!hasLitterbox || litterDirt <= 0.02 || (press && press.cancelled)) {
+    game.scoopDragging = null;
+    game.litterCleaning = null;
+  }
   // Draw scooper hover hint and handle drag
   if (game.screen === 'care' && hasLitterbox && litterDirt > 0.02) {
     const scooperArea = { x: lpScreen + 25, y: lp.y - 10, w: 35, h: 50 };
@@ -704,39 +709,25 @@ function drawCare(dt) {
         const lastX = game.litterCleaning.lastShakeX;
         const shakeVel = Math.abs(shakeX - lastX);
 
-        if (shakeVel > 15) {
-          // Check if scooper is over litterbox
-          const lx = lp.x, ly = lp.y;
-          const onLitterbox = shakeX >= lx - 28 && shakeX <= lx + 28 && game.litterCleaning.y >= ly - 10 && game.litterCleaning.y <= ly + 30;
-          console.log('SHAKE:', { shakeX, shakeVel, lx, ly, gameY: game.litterCleaning.y, onLitterbox });
-
-          if (onLitterbox) {
-            // Initialize timer on first shake
-            if (!game.litterCleaning.lastCleanTime) {
-              game.litterCleaning.lastCleanTime = 0;
-            }
-            // Every 500ms, clean one clump
-            game.litterCleaning.lastCleanTime += dt;
-            if (game.litterCleaning.lastCleanTime >= 0.5) {
-              game.litterCleaning.lastCleanTime = 0;
-              if (game.litterboxClumps > 0) {
-                game.litterboxClumps--;
-              }
-              if (game.litterboxDirt > 0) {
-                game.litterboxDirt = Math.max(0, game.litterboxDirt - 0.1);
-              }
-              console.log('CLEANED:', { clumps: game.litterboxClumps, dirt: game.litterboxDirt });
-            }
+        // Count actual scrub distance, rather than only unusually fast frames.
+        const lx = lp.x, ly = lp.y;
+        const onLitterbox = hitBox(shakeX, game.litterCleaning.y, lx - 28, ly - 10, 56, 40);
+        if (onLitterbox) {
+          game.litterCleaning.progress += shakeVel;
+          while (game.litterCleaning.progress >= 100 && (game.litterboxDirt > 0 || game.litterboxClumps > 0)) {
+            game.litterCleaning.progress -= 100;
+            game.litterboxClumps = Math.max(0, (game.litterboxClumps || 0) - 1);
+            game.litterboxDirt = Math.max(0, (game.litterboxDirt || 0) - 0.1);
           }
-          game.litterCleaning.lastShakeX = shakeX;
-
-          // Done cleaning when clean
-          if (game.litterboxClumps <= 0 && (game.litterboxDirt || 0) <= 0) {
-            game.litterboxDirt = 0;
-            game.litterboxClumps = 0;
-            game.litterCleaning = null;
-            addFloat(lp.x, lp.y - 30, 'Clean! 💖', '#8d6');
-          }
+        }
+        game.litterCleaning.lastShakeX = shakeX;
+        if (game.litterboxClumps <= 0 && (game.litterboxDirt || 0) <= 0.02) {
+          game.litterboxDirt = 0;
+          game.litterboxClumps = 0;
+          game.litterCleaning = null;
+          game.scoopDragging = null;
+          addFloat(lp.x, lp.y - 30, 'Clean! 💖', '#8d6');
+          saveGame();
         }
       }
     }
