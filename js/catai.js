@@ -140,11 +140,10 @@ function getFurnitureHitboxes() {
   defs.forEach(d => {
     if (!owned.includes(d.id)) return;
     const pos = getFurnitureXY(d.id);
-    const offx = d.offx || 0;
-    const offy = d.offy || 0;
+    // Placement and input use the same geometry; no separate drift-prone hitbox.
+    const box = furnitureBoxAt(d.id, pos.x, pos.y);
     boxes.push({
-      x: pos.x + offx - d.w / 2, y: pos.y + offy - d.h / 2,
-      w: d.w, h: d.h,
+      ...box,
       behavior: d.behavior,
       targetX: pos.x, targetY: Math.min(pos.y + 20, H * 0.63),
       label: d.label,
@@ -267,7 +266,7 @@ function updateCatAI(dt) {
       }
       // Maybe emote on arrival
       maybeEmote(ai);
-    } else {
+    } else if (dist > 0) {
       const mood = getPawMood();
       let speed;
       if (mood >= 0.5) {
@@ -277,8 +276,9 @@ function updateCatAI(dt) {
       } else {
         speed = 35 * STAGE_SCALE[currentStage];
       }
-      ai.x += (dx / dist) * speed * dt;
-      ai.y += (dy / dist) * speed * dt;
+      const step = Math.min(dist, speed * dt);
+      ai.x += (dx / dist) * step;
+      ai.y += (dy / dist) * step;
       ai.facing = dx > 0 ? 1 : -1;
       if (game.screen === 'care') {
         ai.x = Math.max(35, Math.min(HOME_TOTAL_W - 35, ai.x));
