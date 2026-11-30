@@ -65,6 +65,7 @@ function gameLoop(timestamp) {
 
   // Reset click
   mouse.clicked = false;
+  if (!mouse.down) mouse.press = null;
 
   requestAnimationFrame(gameLoop);
 }
