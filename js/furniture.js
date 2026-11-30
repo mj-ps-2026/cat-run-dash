@@ -73,11 +73,12 @@ function fixFurniturePositionsOutOfUI() {
   if (!Array.isArray(game.furniture) || !game.furniturePos) return;
   let changed = false;
   for (const id of game.furniture) {
-    const pos = getFurnitureXY(id);
-    if (!isUnderCareUI(pos.x, pos.y)) continue;
-    const room = Math.max(0, Math.min(HOME_ROOMS - 1, Math.floor(pos.x / HOME_ROOM_W)));
-    game.furniturePos[id] = findFurnitureSpot(id, room);
-    changed = true;
+    const room = Math.max(0, Math.min(HOME_ROOMS - 1, Math.floor(getFurnitureXY(id).x / HOME_ROOM_W)));
+    const newPos = findFurnitureSpot(id, room);
+    if (JSON.stringify(game.furniturePos[id]) !== JSON.stringify(newPos)) {
+      game.furniturePos[id] = newPos;
+      changed = true;
+    }
   }
   if (changed && typeof saveGame === 'function') saveGame();
 }
