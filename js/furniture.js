@@ -28,13 +28,97 @@ function isLampOn(id) {
   return true;
 }
 
-function getNextFurnitureSpreadPosition() {
-  const n = game.furniture && game.furniture.length ? game.furniture.length - 1 : 0;
-  const room = n % HOME_ROOMS;
-  const ix = Math.floor(n / HOME_ROOMS);
-  const x = room * HOME_ROOM_W + 110 + (ix % 5) * 72 + (n % 6) * 14;
-  const y = 318 + (n % 3) * 26;
-  return { x: Math.max(60, Math.min(HOME_TOTAL_W - 60, x)), y: Math.min(H * 0.63, Math.max(265, y)) };
+// Allowed vertical band (anchor point) for an item's mount type
+function getFurnitureYRange(id) {
+  const fp = getFurnitureFootprint(id);
+  const oy = fp.oy || 0;
+  if (getFurnitureMount(id) === 'wall') {
+    const minY = H * 0.14;
+    const maxY = Math.min(H * 0.56, H * 0.63 - oy - fp.h / 2);
+    return { minY, maxY: Math.max(minY, maxY) };
+  }
+  return { minY: H * 0.40, maxY: H * 0.68 };
+}
+
+function furnitureBoxAt(id, x, y) {
+  const fp = getFurnitureFootprint(id);
+  return { x: x - fp.w / 2, y: y + (fp.oy || 0) - fp.h / 2, w: fp.w, h: fp.h };
+}
+
+function rectOverlapArea(a, b, pad) {
+  const p = pad || 0;
+  const x1 = Math.max(a.x, b.x - p);
+  const y1 = Math.max(a.y, b.y - p);
+  const x2 = Math.min(a.x + a.w, b.x + b.w + p);
+  const y2 = Math.min(a.y + a.h, b.y + b.h + p);
+  return Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+}
+
+function getPlacementObstacles(excludeId) {
+  const obstacles = [];
+  (game.furniture || []).forEach(id => {
+    if (id === excludeId) return;
+    const pos = getFurnitureXY(id);
+    const fp = getFurnitureFootprint(id);
+    obstacles.push(furnitureBoxAt(id, pos.x, pos.y));
+  });
+  // Fixed fixtures the player can't move
+  obstacles.push({ x: 0, y: H * 0.29, w: 72, h: H * 0.46 });                 // backyard door (living room)
+  obstacles.push({ x: HOME_ROOM_W * 2 - 64, y: H * 0.30, w: 56, h: H * 0.42 }); // dressing room door
+  obstacles.push({ x: HOME_ROOM_W * 2 + 22, y: H * 0.26, w: 58, h: 118 });      // cabinet
+  return obstacles;
+}
+
+// Find the best free spot for a furniture item inside a specific room.
+// Horizontal position is searched; vertical stays near the item's natural height
+// so wall items land on the wall and floor items stay on the floor.
+function findFurnitureSpot(itemId, roomIndex) {
+  const room = Math.max(0, Math.min(HOME_ROOMS - 1, roomIndex || 0));
+  const roomStart = room * HOME_ROOM_W;
+  const def = FURNITURE_DEFAULTS[itemId] || {};
+  const fp = getFurnitureFootprint(itemId);
+  const mount = getFurnitureMount(itemId);
+  const naturalY = def.y != null ? def.y : (mount === 'wall' ? H * 0.25 : H * 0.58);
+  const range = getFurnitureYRange(itemId);
+  const clampY = y => Math.max(range.minY, Math.min(range.maxY, y));
+  const yOffsets = [0, -16, 16, -32, 32, -48, 48, -64, 64];
+  const rows = [];
+  for (const o of yOffsets) {
+    const y = clampY(naturalY + o);
+    if (!rows.some(r => Math.abs(r - y) < 6)) rows.push(y);
+  }
+
+  const margin = 55;
+  const minX = roomStart + margin;
+  const maxX = roomStart + HOME_ROOM_W - margin;
+  const step = Math.max(42, Math.min(92, fp.w + 14));
+  const obstacles = getPlacementObstacles(itemId);
+
+  let best = null;
+  let bestCost = Infinity;
+
+  for (const y of rows) {
+    for (let x = minX; x <= maxX; x += step) {
+      const box = furnitureBoxAt(itemId, x, y);
+      if (box.x < roomStart + 6 || box.x + box.w > roomStart + HOME_ROOM_W - 6) continue;
+      if (box.y < H * 0.10 || box.y + box.h > H * 0.74) continue;
+
+      let cost = 0;
+      for (const ob of obstacles) {
+        cost += rectOverlapArea(box, ob, 14);
+      }
+      if (cost <= 0) return { x, y };
+
+      // Crowded room: keep the spot that overlaps the least total area
+      if (cost < bestCost) { bestCost = cost; best = { x, y }; }
+    }
+  }
+
+  return best || { x: roomStart + HOME_ROOM_W / 2, y: clampY(naturalY) };
+}
+
+function getNextFurnitureSpreadPosition(itemId, roomIndex) {
+  return findFurnitureSpot(itemId, roomIndex || 0);
 }
 
 // ============================================================

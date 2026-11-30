@@ -54,6 +54,13 @@ function drawStore() {
   ctx.textAlign = 'right';
   ctx.fillText(`💰 $${game.money}`, W - 20, 30);
 
+  // A pending furniture purchase takes over the store with a room picker
+  if (game.pendingFurniture) {
+    drawRoomPickerModal();
+    drawFloats();
+    return;
+  }
+
   // Back button
   drawButton(10, 8, 90, 32, 'Back', '#636e72', true);
   if (mouse.clicked && hitBox(mouse.x, mouse.y, 10, 8, 90, 32)) {
@@ -289,4 +296,59 @@ function drawStore() {
   }
 
   drawFloats();
+}
+
+const ROOM_PICK_ICONS = ['🛋️', '🛏️', '🍳', '🛁', '🧸', '🌤️'];
+
+function drawRoomPickerModal() {
+  const item = STORE_ITEMS.find(it => it.id === game.pendingFurniture);
+  const itemName = item ? `${item.icon} ${item.name}` : 'Furniture';
+
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  ctx.fillRect(0, 0, W, H);
+
+  const panelW = 560, panelH = 360;
+  const px = (W - panelW) / 2, py = (H - panelH) / 2;
+  ctx.fillStyle = '#fffaf2';
+  ctx.strokeStyle = '#e0a060';
+  ctx.lineWidth = 3;
+  drawRoundRect(px, py, panelW, panelH, 16);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#6a3';
+  ctx.font = 'bold 20px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText('Choose a room', W / 2, py + 36);
+  ctx.fillStyle = '#888';
+  ctx.font = '13px sans-serif';
+  ctx.fillText(`${itemName} — where should it go?`, W / 2, py + 58);
+
+  const cols = 2, btnW = 236, btnH = 62, gapX = 20, gapY = 14;
+  const gridW = cols * btnW + (cols - 1) * gapX;
+  const startX = px + (panelW - gridW) / 2;
+  const startY = py + 78;
+
+  for (let i = 0; i < HOME_ROOM_THEMES.length; i++) {
+    const col = i % cols, row = Math.floor(i / cols);
+    const bx = startX + col * (btnW + gapX);
+    const by = startY + row * (btnH + gapY);
+    const label = `${ROOM_PICK_ICONS[i] || '🏠'} ${HOME_ROOM_THEMES[i].label}`;
+    drawButton(bx, by, btnW, btnH, label, '#7a9', true);
+    if (mouse.clicked && hitBox(mouse.x, mouse.y, bx, by, btnW, btnH)) {
+      sfxClick();
+      confirmFurnitureRoom(i);
+      mouse.clicked = false;
+    }
+  }
+
+  const cw = 150, ch = 36;
+  const cx = W / 2 - cw / 2, cy = py + panelH - 52;
+  drawButton(cx, cy, cw, ch, 'Cancel', '#999', true);
+  if (mouse.clicked && hitBox(mouse.x, mouse.y, cx, cy, cw, ch)) {
+    sfxClick();
+    game.pendingFurniture = null;
+    mouse.clicked = false;
+  }
 }

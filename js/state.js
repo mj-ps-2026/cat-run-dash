@@ -33,6 +33,7 @@ let game = {
   dragging: null,       // { id, offX, offY } or null
   storeCategory: 0,    // current tab index
   storeScroll: 0,      // scroll offset for items
+  pendingFurniture: null, // furniture id awaiting a room choice
   // Cat home behavior AI
   catAI: {
     x: 300, y: 340,           // position in care screen

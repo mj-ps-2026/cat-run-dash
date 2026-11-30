@@ -801,9 +801,16 @@ function drawCare(dt) {
       const id = game.dragging.id;
       const newX = wx - game.dragging.offX;
       const newY = my - game.dragging.offY;
+      let minY = 100;
+      let maxY = H * 0.65;
+      if (!id.startsWith('toy_') && typeof getFurnitureYRange === 'function') {
+        const range = getFurnitureYRange(id);
+        minY = range.minY;
+        maxY = range.maxY;
+      }
       game.furniturePos[id] = {
         x: Math.max(30, Math.min(HOME_TOTAL_W - 30, newX)),
-        y: Math.max(100, Math.min(H * 0.65, newY))
+        y: Math.max(minY, Math.min(maxY, newY))
       };
       game.dragging.moved = true;
     }
@@ -1164,6 +1171,14 @@ function buyItem(item) {
     return;
   }
   if (game.money < price) return;
+
+  // Placeable furniture picks a room first; money is charged on confirmation
+  if (item.cat === 'furniture' && !item.supply && !game.furniture.includes(item.id)) {
+    game.pendingFurniture = item.id;
+    sfxClick();
+    return;
+  }
+
   game.money -= price;
   sfxBuy();
 
@@ -1210,20 +1225,39 @@ function buyItem(item) {
     if (!game.inventory.includes(item.id)) game.inventory.push(item.id);
     addFloat(400, 200, `${item.name} — equip in dressing room`, '#b8f', { screen: true });
   } else if (item.cat === 'furniture') {
+    // Supplies are the only furniture bought directly; placeables use the room picker
     if (item.supply) {
       if (!game.inventory.includes(item.id)) game.inventory.push(item.id);
       addFloat(400, 200, `${item.name} — open Cat supplies to equip`, '#8d6', { screen: true });
-      return;
     }
-    if (!game.furniture.includes(item.id)) game.furniture.push(item.id);
-    if (!game.furniturePos[item.id] && typeof getNextFurnitureSpreadPosition === 'function') {
-      game.furniturePos[item.id] = getNextFurnitureSpreadPosition();
-    }
-    if (item.id.startsWith('floor_lamp') && game.furnitureLights[item.id] === undefined) {
-      game.furnitureLights[item.id] = true;
-    }
-    const pos = game.furniturePos[item.id] || { x: 300, y: 350 };
-    game.homeScrollX = Math.max(0, Math.min(HOME_TOTAL_W - W, pos.x - W * 0.35));
-    addFloat(400, 200, `${item.name} placed at home!`, '#8d6', { screen: true });
   }
+}
+
+// Confirms a pending furniture purchase into the chosen room
+function confirmFurnitureRoom(roomIndex) {
+  const id = game.pendingFurniture;
+  game.pendingFurniture = null;
+  if (!id) return;
+  const item = STORE_ITEMS.find(it => it.id === id);
+  if (!item) return;
+  const price = typeof getStorePrice === 'function' ? getStorePrice(item) : item.price;
+  if (game.money < price) {
+    sfxNope();
+    addFloat(400, 200, 'Not enough $!', '#f44', { screen: true });
+    return;
+  }
+  game.money -= price;
+  sfxBuy();
+  if (!game.furniture.includes(id)) game.furniture.push(id);
+  const room = Math.max(0, Math.min(HOME_ROOMS - 1, roomIndex));
+  const pos = typeof findFurnitureSpot === 'function'
+    ? findFurnitureSpot(id, room)
+    : getNextFurnitureSpreadPosition(id, room);
+  game.furniturePos[id] = pos;
+  if (id.startsWith('floor_lamp') && game.furnitureLights[id] === undefined) {
+    game.furnitureLights[id] = true;
+  }
+  game.homeScrollX = Math.max(0, Math.min(HOME_TOTAL_W - W, pos.x - W * 0.35));
+  const roomLabel = HOME_ROOM_THEMES[room] ? HOME_ROOM_THEMES[room].label : `Room ${room + 1}`;
+  addFloat(400, 200, `${item.name} placed in ${roomLabel}!`, '#8d6', { screen: true });
 }

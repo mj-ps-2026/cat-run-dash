@@ -408,6 +408,73 @@ Object.keys(FURNITURE_DEFAULTS).forEach(id => {
   FURNITURE_BASE[id] = bases.find(b => id === b || id.startsWith(b + '_')) || id;
 });
 
+// Wall-mounted furniture (everything else stands on the floor)
+const WALL_FURNITURE_BASES = ['hammock', 'bookshelf', 'nightlight', 'painting', 'window_perch', 'wall_shelves', 'cat_bridge'];
+
+function getFurnitureMount(id) {
+  const base = (typeof FURNITURE_BASE !== 'undefined' && FURNITURE_BASE[id]) || id;
+  return WALL_FURNITURE_BASES.includes(base) ? 'wall' : 'floor';
+}
+
+// Footprint used for collision-aware placement: w/h are the occupied box and
+// oy offsets the box's centre from the item's anchor point.
+const FURNITURE_FOOTPRINTS = {
+  catbed: { w: 70, h: 35, oy: -5 },
+  catbed_blue: { w: 70, h: 35, oy: -5 },
+  catbed_green: { w: 70, h: 35, oy: -5 },
+  scratchpost: { w: 36, h: 100, oy: -20 },
+  scratchpost_dark: { w: 36, h: 100, oy: -20 },
+  cattower: { w: 55, h: 150, oy: -10 },
+  cattower_pink: { w: 55, h: 150, oy: -10 },
+  foodbowl: { w: 36, h: 20, oy: 5 },
+  foodbowl_blue: { w: 36, h: 20, oy: 5 },
+  fountain: { w: 40, h: 30, oy: 0 },
+  fountain_gold: { w: 40, h: 30, oy: 0 },
+  blanket: { w: 70, h: 30, oy: 5 },
+  blanket_blue: { w: 70, h: 30, oy: 5 },
+  blanket_pink: { w: 70, h: 30, oy: 5 },
+  hammock: { w: 80, h: 45, oy: 0 },
+  hammock_green: { w: 80, h: 45, oy: 0 },
+  fishtank: { w: 60, h: 55, oy: -20 },
+  plant: { w: 30, h: 40, oy: -5 },
+  plant_flower: { w: 30, h: 40, oy: -5 },
+  rug: { w: 104, h: 30, oy: 5 },
+  rug_blue: { w: 104, h: 30, oy: 5 },
+  rug_green: { w: 104, h: 30, oy: 5 },
+  bookshelf: { w: 55, h: 85, oy: -30 },
+  toybox: { w: 42, h: 35, oy: -5 },
+  toybox_pink: { w: 42, h: 35, oy: -5 },
+  nightlight: { w: 28, h: 35, oy: -10 },
+  nightlight_star: { w: 28, h: 35, oy: -10 },
+  painting: { w: 58, h: 48, oy: -20 },
+  painting_sky: { w: 58, h: 48, oy: -20 },
+  couch: { w: 100, h: 40, oy: -5 },
+  couch_blue: { w: 100, h: 40, oy: -5 },
+  litterbox: { w: 54, h: 42, oy: 2 },
+  cat_tunnel: { w: 108, h: 48, oy: 0 },
+  floor_lamp_brass: { w: 36, h: 110, oy: -35 },
+  floor_lamp_modern: { w: 34, h: 108, oy: -34 },
+  cat_sofa: { w: 80, h: 35, oy: -5 },
+  window_perch: { w: 70, h: 30, oy: -10 },
+  cat_gym: { w: 50, h: 110, oy: -20 },
+  scratching_mat: { w: 60, h: 20, oy: 5 },
+  teepee: { w: 60, h: 50, oy: -15 },
+  cat_wheel: { w: 70, h: 40, oy: 0 },
+  treat_dispenser: { w: 30, h: 30, oy: -5 },
+  food_mat: { w: 60, h: 15, oy: 5 },
+  cat_tree_house: { w: 65, h: 130, oy: -30 },
+  wall_shelves: { w: 90, h: 90, oy: 40 },
+  cat_bridge: { w: 70, h: 24, oy: 0 },
+  heated_bed: { w: 60, h: 25, oy: 0 },
+  couch_pillow: { w: 30, h: 20, oy: -5 },
+};
+
+function getFurnitureFootprint(id) {
+  return FURNITURE_FOOTPRINTS[id]
+    || FURNITURE_FOOTPRINTS[(typeof FURNITURE_BASE !== 'undefined' && FURNITURE_BASE[id]) || id]
+    || { w: 50, h: 40, oy: 0 };
+}
+
 // Toy default spots
 const TOY_DEFAULT_SPOTS = [
   { x: 340, y: 366 }, { x: 180, y: 360 }, { x: 460, y: 372 },

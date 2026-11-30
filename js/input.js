@@ -120,7 +120,19 @@ canvas.addEventListener('touchstart', e => {
     // Care: drag sky/wall to pan between rooms (no keyboard needed)
     if (game.screen === 'care') {
       const topUI = hitBox(p.x, p.y, 0, 0, 290, 155) || hitBox(p.x, p.y, W - 130, 0, 120, 45);
-      if (p.y < H * 0.30 && !topUI) {
+      // Don't start panning when the touch landed on furniture — let it drag instead
+      let overFurniture = false;
+      if (typeof getFurnitureHitboxes === 'function') {
+        const wx = p.x + (game.homeScrollX || 0);
+        const boxes = getFurnitureHitboxes();
+        for (const b of boxes) {
+          if (wx >= b.x && wx <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) {
+            overFurniture = true;
+            break;
+          }
+        }
+      }
+      if (p.y < H * 0.30 && !topUI && !overFurniture) {
         touchCtrl.careScrollMode = true;
         touchCtrl.careScrollStartX = p.x;
         touchCtrl.careScroll0 = game.homeScrollX || 0;
