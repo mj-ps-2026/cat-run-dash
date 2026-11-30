@@ -182,7 +182,7 @@ function hasUnlockedSecretBreeds() {
 // SAVE / LOAD (localStorage)
 // ============================================================
 const SAVE_KEY = 'catRunDash_save';
-const SAVE_FIELDS = ['cats', 'currentCat', 'care', 'money', 'inventory', 'equipped', 'furniture', 'ownedToys', 'houseCats', 'furniturePos', 'floorPoops', 'litterboxDirt', 'litterboxClumps', 'homeScrollX', 'eggHuntRewardClaimed', 'modPackUnlocked', 'growBoostUsed', '_catUid', 'playerAvatar', 'furnitureLights', 'scoopDragging', 'litterCleaning'];
+const SAVE_FIELDS = ['cats', 'currentCat', 'care', 'money', 'inventory', 'equipped', 'furniture', 'ownedToys', 'houseCats', 'furniturePos', 'floorPoops', 'litterboxDirt', 'litterboxClumps', 'homeScrollX', 'eggHuntRewardClaimed', 'modPackUnlocked', 'growBoostUsed', '_catUid', 'playerAvatar', 'furnitureLights'];
 
 function saveGame() {
   try {
@@ -208,8 +208,12 @@ function loadGame() {
     if (data.growBoostUsed === undefined) game.growBoostUsed = false;
     if (data.playerAvatar && typeof data.playerAvatar === 'object') game.playerAvatar = data.playerAvatar;
     if (data.furnitureLights && typeof data.furnitureLights === 'object') game.furnitureLights = data.furnitureLights;
-    if (data.scoopDragging === undefined) game.scoopDragging = null;
-    if (data.litterCleaning === undefined) game.litterCleaning = null;
+    // Gestures cannot survive a reload; stale cleaning state blocks room input.
+    game.scoopDragging = null;
+    game.litterCleaning = null;
+    game.dragging = null;
+    game.throwGrab = null;
+    game.laserActive = false;
     game.cats = (game.cats || []).map(cat => ensureCatInstance(cat, cat && cat.breed, cat && cat.stage, data.equipped));
     game.currentCat = ensureCatInstance(game.currentCat, typeof data.currentCat === 'number' ? data.currentCat : null, data.currentStage || 0, data.equipped);
     game.equipped = normalizeEquipped(game.equipped);
