@@ -161,10 +161,10 @@ const MAX_PER_ACTIVITY = 5;
 // ============================================================
 // STORE ITEMS
 // ============================================================
-const STORE_CATEGORIES = ['food', 'toys', 'accessories', 'furniture'];
-const STORE_CAT_LABELS = ['Food', 'Toys', 'Accessories', 'Furniture'];
-const STORE_CAT_ICONS = ['\u{1F356}', '\u{1F9F8}', '\u{1F452}', '\u{1F6CB}\uFE0F'];
-const STORE_CAT_COLORS = ['#f87', '#fb4', '#b8f', '#8d6'];
+const STORE_CATEGORIES = ['food', 'toys', 'accessories', 'furniture', 'upgrades'];
+const STORE_CAT_LABELS = ['Food', 'Toys', 'Accessories', 'Furniture', 'Upgrades'];
+const STORE_CAT_ICONS = ['\u{1F356}', '\u{1F9F8}', '\u{1F452}', '\u{1F6CB}\uFE0F', '\u2B50'];
+const STORE_CAT_COLORS = ['#f87', '#fb4', '#b8f', '#8d6', '#fc4'];
 
 const STORE_ITEMS = [
   // ── Food (consumable — auto-feeds your cat) ──

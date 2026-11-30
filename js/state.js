@@ -91,6 +91,8 @@ let game = {
   playerAvatar: { skin: 0, hair: 0, eyes: 0 },
   // Floor lamp on/off per furniture id
   furnitureLights: {},
+  // Upgrade level per owned furniture id (1 = base)
+  furnitureLevels: {},
   // Cat supplies: scoop must be equipped to scrub litter (removed - now bundled with litterbox)
   // Trip map: car animation + destination
   travel: { phase: 'map', timer: 0, dest: null },
@@ -182,7 +184,7 @@ function hasUnlockedSecretBreeds() {
 // SAVE / LOAD (localStorage)
 // ============================================================
 const SAVE_KEY = 'catRunDash_save';
-const SAVE_FIELDS = ['cats', 'currentCat', 'care', 'money', 'inventory', 'equipped', 'furniture', 'ownedToys', 'houseCats', 'furniturePos', 'floorPoops', 'litterboxDirt', 'litterboxClumps', 'homeScrollX', 'eggHuntRewardClaimed', 'modPackUnlocked', 'growBoostUsed', '_catUid', 'playerAvatar', 'furnitureLights', 'scoopDragging', 'litterCleaning'];
+const SAVE_FIELDS = ['cats', 'currentCat', 'care', 'money', 'inventory', 'equipped', 'furniture', 'ownedToys', 'houseCats', 'furniturePos', 'floorPoops', 'litterboxDirt', 'litterboxClumps', 'homeScrollX', 'eggHuntRewardClaimed', 'modPackUnlocked', 'growBoostUsed', '_catUid', 'playerAvatar', 'furnitureLights', 'furnitureLevels', 'scoopDragging', 'litterCleaning'];
 
 function saveGame() {
   try {
@@ -208,6 +210,7 @@ function loadGame() {
     if (data.growBoostUsed === undefined) game.growBoostUsed = false;
     if (data.playerAvatar && typeof data.playerAvatar === 'object') game.playerAvatar = data.playerAvatar;
     if (data.furnitureLights && typeof data.furnitureLights === 'object') game.furnitureLights = data.furnitureLights;
+    if (!game.furnitureLevels || typeof game.furnitureLevels !== 'object') game.furnitureLevels = {};
     if (data.scoopDragging === undefined) game.scoopDragging = null;
     if (data.litterCleaning === undefined) game.litterCleaning = null;
     game.cats = (game.cats || []).map(cat => ensureCatInstance(cat, cat && cat.breed, cat && cat.stage, data.equipped));

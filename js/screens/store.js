@@ -3,6 +3,7 @@
 
 function getStorePrice(item) {
   if (!item) return 0;
+  if (item.isUpgrade) return item.price;
   if (game.modPackUnlocked) return Math.max(0, Math.floor(item.price * MOD_PRICE_MULT));
   return item.price;
 }
@@ -117,11 +118,13 @@ function drawStore() {
 
   // Get items for current category
   const catKey = STORE_CATEGORIES[game.storeCategory];
-  const items = STORE_ITEMS.filter(it =>
-    it.cat === catKey &&
-    (!it.vipOnly || game.modPackUnlocked) &&
-    !(it.growBoost && (game.growBoostUsed || currentStage >= 3))
-  );
+  const items = catKey === 'upgrades'
+    ? (typeof getFurnitureUpgradeOffers === 'function' ? getFurnitureUpgradeOffers() : [])
+    : STORE_ITEMS.filter(it =>
+      it.cat === catKey &&
+      (!it.vipOnly || game.modPackUnlocked) &&
+      !(it.growBoost && (game.growBoostUsed || currentStage >= 3))
+    );
 
   // Items grid
   const gridY = 105;
@@ -165,6 +168,19 @@ function drawStore() {
     ctx.fill();
   }
 
+  if (catKey === 'upgrades' && items.length === 0) {
+    ctx.fillStyle = '#7a6a50';
+    ctx.font = 'bold 18px sans-serif';
+    ctx.textAlign = 'center';
+    const msg = game.furniture.length === 0
+      ? 'Buy furniture first — then upgrade it here!'
+      : 'All your furniture is fully upgraded!';
+    ctx.fillText(msg, W / 2, gridY + 80);
+    ctx.fillStyle = '#998a70';
+    ctx.font = '13px sans-serif';
+    ctx.fillText('Upgrades add new parts and a care bonus when your cat uses them.', W / 2, gridY + 108);
+  }
+
   items.forEach((item, idx) => {
     const col = idx % cols;
     const row = Math.floor(idx / cols);
@@ -180,8 +196,13 @@ function drawStore() {
     const priceLabel = price === 0 ? 'Free' : `$${price}`;
 
     // Card background
-    ctx.fillStyle = owned ? '#e8ffe8' : (hover ? '#fff8f0' : '#fff');
-    ctx.strokeStyle = owned ? '#8c8' : (hover ? '#f4a442' : '#ddd');
+    if (item.isUpgrade) {
+      ctx.fillStyle = hover ? '#fff4d8' : '#fffaf0';
+      ctx.strokeStyle = hover ? '#f0a020' : '#e8c878';
+    } else {
+      ctx.fillStyle = owned ? '#e8ffe8' : (hover ? '#fff8f0' : '#fff');
+      ctx.strokeStyle = owned ? '#8c8' : (hover ? '#f4a442' : '#ddd');
+    }
     ctx.lineWidth = hover ? 2.5 : 1.5;
     drawRoundRect(cx, cy, cardW, cardH, 10);
     ctx.fill();
@@ -206,6 +227,12 @@ function drawStore() {
       ctx.fillStyle = '#a6c';
       ctx.font = '9px sans-serif';
       ctx.fillText('VIP', cx + 55, cy + 58);
+    }
+    if (item.isUpgrade && item.title) {
+      ctx.fillStyle = '#c8860a';
+      ctx.font = 'bold 10px sans-serif';
+      const titleText = item.title.length > 18 ? item.title.slice(0, 17) + '…' : item.title;
+      ctx.fillText(titleText, cx + 55, cy + 58);
     }
 
     // Price or status
@@ -235,10 +262,11 @@ function drawStore() {
         ctx.textAlign = 'center';
         ctx.fillText('✓ Owned', cx + cardW / 2, cy + cardH - 16);
       } else if (item.cat === 'furniture') {
+        const lvl = typeof getFurnitureLevel === 'function' ? getFurnitureLevel(item.id) : 1;
         ctx.fillStyle = '#6a6';
         ctx.font = 'bold 12px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('✓ Placed', cx + cardW / 2, cy + cardH - 16);
+        ctx.fillText(lvl > 1 ? `✓ Placed · Lv ${lvl}` : '✓ Placed', cx + cardW / 2, cy + cardH - 16);
       } else {
         // Consumables can be re-bought
         const bbx = cx + cardW - 68;

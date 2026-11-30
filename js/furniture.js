@@ -152,6 +152,109 @@ function getNextFurnitureSpreadPosition(itemId, roomIndex) {
 }
 
 // ============================================================
+// FURNITURE UPGRADES (10 levels)
+// ============================================================
+const FURNITURE_MAX_LEVEL = 10;
+
+const FURNITURE_UPGRADE_TITLES = {
+  cat_tree_house: ['Deluxe Tree', 'Cat Castle', 'Sky Palace', 'Cloud Kingdom', 'Star Fortress', 'Moon Manor', 'Rainbow Realm', 'Celestial Sanctuary', 'Legendary Catropolis'],
+  cattower: ['Tall Tower', 'Sky Tower', 'Cloud Tower', 'Star Spire', 'Moon Tower', 'Sun Tower', 'Galaxy Tower', 'Cosmic Tower', 'Legendary Tower'],
+  cat_gym: ['Mega Gym', 'Super Gym', 'Ultra Gym', 'Hyper Gym', 'Power Gym', 'Elite Gym', 'Champion Gym', 'Olympic Gym', 'Legendary Gym'],
+  wall_shelves: ['Extra Shelves', 'Shelf City', 'Sky Library', 'Cloud Library', 'Star Library', 'Moon Library', 'Grand Library', 'Royal Library', 'Legendary Library'],
+  cat_bridge: ['Long Bridge', 'Sky Bridge', 'Rainbow Bridge', 'Cloud Bridge', 'Star Bridge', 'Moon Bridge', 'Galaxy Bridge', 'Cosmic Bridge', 'Legendary Bridge'],
+  catbed: ['Cozy Bed', 'Dream Bed', 'Royal Bed', 'Cloud Bed', 'Star Bed', 'Moon Bed', 'Rainbow Bed', 'Celestial Bed', 'Legendary Bed'],
+  heated_bed: ['Warm Bed', 'Toasty Bed', 'Spa Bed', 'Luxury Spa', 'Cloud Spa', 'Star Spa', 'Moon Spa', 'Celestial Spa', 'Legendary Spa'],
+  cat_wheel: ['Fast Wheel', 'Turbo Wheel', 'Rocket Wheel', 'Solar Wheel', 'Star Wheel', 'Galaxy Wheel', 'Cosmic Wheel', 'Quantum Wheel', 'Legendary Wheel'],
+};
+
+const FURNITURE_UPGRADE_DEFAULT_TITLES = ['Deluxe', 'Royal', 'Legendary', 'Mythic', 'Ancient', 'Celestial', 'Divine', 'Eternal', 'Ultimate'];
+
+const FURNITURE_UPGRADE_BONUS_BASES = {
+  play: ['cattower', 'cat_gym', 'toybox', 'cat_tree_house', 'cat_tunnel', 'cat_wheel'],
+  feed: ['foodbowl', 'fountain', 'food_mat', 'treat_dispenser'],
+};
+
+function getFurnitureLevel(id) {
+  const levels = game.furnitureLevels || {};
+  const lv = Number(levels[id]) || 1;
+  return Math.max(1, Math.min(FURNITURE_MAX_LEVEL, lv));
+}
+
+function getFurnitureLevelName(id, level) {
+  if (level <= 1) return 'Original';
+  const baseId = (typeof FURNITURE_BASE !== 'undefined' && FURNITURE_BASE[id]) || id;
+  const custom = FURNITURE_UPGRADE_TITLES[id] || FURNITURE_UPGRADE_TITLES[baseId];
+  if (custom && custom[level - 2]) return custom[level - 2];
+  return FURNITURE_UPGRADE_DEFAULT_TITLES[level - 2] || 'Ultimate';
+}
+
+function getFurnitureCareBonusForLevel(level) {
+  if (level >= 8) return 3;
+  if (level >= 5) return 2;
+  if (level >= 2) return 1;
+  return 0;
+}
+
+function getFurnitureUpgradeBasePrice(id, nextLevel) {
+  const base = (typeof STORE_ITEMS !== 'undefined' ? STORE_ITEMS : []).find(it => it.id === id);
+  const basePrice = base ? base.price : 20;
+  const minPrice = [0, 0, 10, 20, 32, 48, 68, 92, 120, 152, 190][nextLevel] || 190;
+  const mult = [0, 0, 1.6, 2.6, 3.8, 5.2, 6.8, 8.6, 10.6, 12.8, 15.2][nextLevel] || 15.2;
+  return Math.max(minPrice, Math.round(basePrice * mult));
+}
+
+function getFurnitureUpgradePrice(id, nextLevel) {
+  const raw = getFurnitureUpgradeBasePrice(id, nextLevel);
+  if (game.modPackUnlocked) return Math.max(0, Math.floor(raw * MOD_PRICE_MULT));
+  return raw;
+}
+
+function getFurnitureUpgradeOffers() {
+  const offers = [];
+  const owned = Array.isArray(game.furniture) ? game.furniture : [];
+  for (const id of owned) {
+    const level = getFurnitureLevel(id);
+    if (level >= FURNITURE_MAX_LEVEL) continue;
+    const base = (typeof STORE_ITEMS !== 'undefined' ? STORE_ITEMS : []).find(it => it.id === id);
+    if (!base) continue;
+    const next = level + 1;
+    const title = getFurnitureLevelName(id, next);
+    offers.push({
+      id: `upgrade_${id}_${next}`,
+      cat: 'upgrades',
+      isUpgrade: true,
+      baseId: id,
+      upgradeTo: next,
+      icon: base.icon,
+      name: base.name,
+      title,
+      desc: `Lv ${level}→${next} · +${getFurnitureCareBonusForLevel(next)} care`,
+      price: getFurnitureUpgradePrice(id, next),
+    });
+  }
+  offers.sort((a, b) => a.price - b.price || a.name.localeCompare(b.name));
+  return offers;
+}
+
+function getNearbyFurnitureUpgradeBonus(x, y, act) {
+  if (!Array.isArray(game.furniture)) return 0;
+  const allowed = FURNITURE_UPGRADE_BONUS_BASES[act];
+  if (!allowed) return 0;
+  let bonus = 0;
+  for (const id of game.furniture) {
+    const level = getFurnitureLevel(id);
+    if (level <= 1) continue;
+    const base = FURNITURE_BASE[id] || id;
+    if (!allowed.includes(base)) continue;
+    const pos = getFurnitureXY(id);
+    if (Math.abs(pos.x - x) <= 90 && Math.abs(pos.y - y) <= 110) {
+      bonus = Math.max(bonus, getFurnitureCareBonusForLevel(level));
+    }
+  }
+  return bonus;
+}
+
+// ============================================================
 // FURNITURE DRAWING (in home)
 // ============================================================
 function drawFurniture() {
@@ -967,6 +1070,9 @@ function drawFurniture() {
     drawRoundRect(340 - 10, 328 - 4, 20, 14, 4); ctx.stroke();
   }); }
 
+  // ── Upgrade add-ons ──
+  drawFurnitureUpgrades();
+
   // ── Owned toys on the floor ──
   const toys = game.ownedToys;
   // Toy positions (spread across the floor)
@@ -1161,4 +1267,436 @@ function drawFurniture() {
       ctx.beginPath(); ctx.arc(amx + 14, amy - 8, 1.5, 0, Math.PI * 2); ctx.fill();
     }
   });
+}
+
+function drawStarShape(cx, cy, r, color) {
+  ctx.fillStyle = color || '#ffd24a';
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const rr = i % 2 === 0 ? r : r * 0.45;
+    const a = -Math.PI / 2 + i * Math.PI / 5;
+    const x = cx + Math.cos(a) * rr;
+    const y = cy + Math.sin(a) * rr;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawCrown(cx, topY, r) {
+  const baseY = topY + r;
+  ctx.fillStyle = '#ffd24a';
+  ctx.beginPath();
+  ctx.moveTo(cx - r, baseY);
+  ctx.lineTo(cx - r, baseY - r * 0.9);
+  ctx.lineTo(cx - r * 0.5, baseY - r * 0.4);
+  ctx.lineTo(cx, baseY - r * 1.2);
+  ctx.lineTo(cx + r * 0.5, baseY - r * 0.4);
+  ctx.lineTo(cx + r, baseY - r * 0.9);
+  ctx.lineTo(cx + r, baseY);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#c89010';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = '#f66';
+  ctx.beginPath(); ctx.arc(cx, baseY - r * 0.42, r * 0.16, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#6cf';
+  ctx.beginPath(); ctx.arc(cx - r * 0.62, baseY - r * 0.36, r * 0.1, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx + r * 0.62, baseY - r * 0.36, r * 0.1, 0, Math.PI * 2); ctx.fill();
+}
+
+function drawUpgradeSparkles(x, y, t, count) {
+  const n = count || 4;
+  for (let i = 0; i < n; i++) {
+    const a = t * 1.3 + i * (Math.PI * 2 / n);
+    const r = 20 + Math.sin(t * 2 + i) * 5;
+    const sx = x + Math.cos(a) * r;
+    const sy = y + Math.sin(a) * r * 0.65;
+    const s = 2.5 + Math.sin(t * 3 + i) * 1;
+    ctx.fillStyle = `rgba(255,222,90,${0.55 + 0.3 * Math.sin(t * 3 + i)})`;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy - s);
+    ctx.lineTo(sx + s * 0.6, sy);
+    ctx.lineTo(sx, sy + s);
+    ctx.lineTo(sx - s * 0.6, sy);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+function drawCatTreeUpgrades(pos, level, t) {
+  if (level >= 2) {
+    // Side platform with cushion
+    ctx.fillStyle = '#8a6040';
+    drawRoundRect(pos.x + 34, pos.y + 118, 48, 7, 3); ctx.fill();
+    ctx.fillStyle = '#f3b6c8';
+    drawEllipse(pos.x + 58, pos.y + 116, 18, 5); ctx.fill();
+    ctx.strokeStyle = '#a07848';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(pos.x + 38, pos.y + 125);
+    ctx.lineTo(pos.x + 6, pos.y + 150);
+    ctx.stroke();
+  }
+  if (level >= 3) {
+    // Second pole with basket
+    ctx.fillStyle = '#c8a060';
+    ctx.fillRect(pos.x - 56, pos.y + 150, 8, 110);
+    ctx.fillStyle = '#b5854f';
+    drawRoundRect(pos.x - 78, pos.y + 142, 52, 12, 6); ctx.fill();
+    ctx.fillStyle = '#f3b6c8';
+    drawEllipse(pos.x - 52, pos.y + 142, 20, 6); ctx.fill();
+    ctx.strokeStyle = '#a07848';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(pos.x - 52, pos.y + 154);
+    ctx.lineTo(pos.x - 10, pos.y + 178);
+    ctx.stroke();
+  }
+  if (level >= 4) {
+    // Sky lookout above the roof
+    ctx.fillStyle = '#c8a060';
+    ctx.fillRect(pos.x - 4, pos.y - 24, 8, 60);
+    ctx.fillStyle = '#8a6040';
+    drawRoundRect(pos.x - 40, pos.y - 32, 80, 7, 3); ctx.fill();
+    ctx.fillStyle = '#f3b6c8';
+    drawRoundRect(pos.x - 34, pos.y - 38, 68, 8, 4); ctx.fill();
+    ctx.strokeStyle = '#a07848';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 4; i++) {
+      const rx = pos.x - 34 + i * 22;
+      ctx.beginPath(); ctx.moveTo(rx, pos.y - 38); ctx.lineTo(rx, pos.y - 50); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.moveTo(pos.x - 36, pos.y - 50); ctx.lineTo(pos.x + 36, pos.y - 50); ctx.stroke();
+    // Flag
+    ctx.strokeStyle = '#8a6040';
+    ctx.beginPath(); ctx.moveTo(pos.x + 30, pos.y - 50); ctx.lineTo(pos.x + 30, pos.y - 68); ctx.stroke();
+    const wave = Math.sin(t * 3) * 3;
+    ctx.fillStyle = '#f66';
+    ctx.beginPath();
+    ctx.moveTo(pos.x + 30, pos.y - 68);
+    ctx.lineTo(pos.x + 48 + wave, pos.y - 64);
+    ctx.lineTo(pos.x + 30, pos.y - 60);
+    ctx.closePath(); ctx.fill();
+  }
+  if (level >= 3) drawUpgradeSparkles(pos.x, pos.y + 10, t, level >= 8 ? 6 : 4);
+}
+
+function drawCatTreeHighUpgrades(pos, level, t) {
+  if (level >= 5) {
+    // Banner flag on the side platform
+    const poleX = pos.x + 70;
+    const topY = pos.y + 70;
+    ctx.strokeStyle = '#8a6040';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(poleX, pos.y + 118); ctx.lineTo(poleX, topY); ctx.stroke();
+    const wave = Math.sin(t * 3 + 0.6) * 3;
+    ctx.fillStyle = '#6ac';
+    ctx.beginPath();
+    ctx.moveTo(poleX, topY);
+    ctx.lineTo(poleX + 28 + wave, topY + 8);
+    ctx.lineTo(poleX, topY + 16);
+    ctx.closePath(); ctx.fill();
+  }
+  if (level >= 6) {
+    // Hanging plant under the side platform
+    const px = pos.x + 52;
+    ctx.fillStyle = '#c07050';
+    drawRoundRect(px - 7, pos.y + 124, 14, 9, 3); ctx.fill();
+    ctx.strokeStyle = '#4a8a4a';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < 3; i++) {
+      const vx = px - 4 + i * 4;
+      ctx.beginPath();
+      ctx.moveTo(vx, pos.y + 133);
+      ctx.quadraticCurveTo(vx - 5, pos.y + 148, vx + 2, pos.y + 162);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#5a5';
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath();
+      ctx.arc(px - 6 + (i % 2) * 9, pos.y + 140 + i * 6, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  if (level >= 7) {
+    // Star mobile above the lookout
+    const barY = Math.max(H * 0.10, pos.y - 92);
+    const barW = 52;
+    ctx.strokeStyle = 'rgba(180,150,100,0.6)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(pos.x, barY); ctx.lineTo(pos.x, pos.y - 50); ctx.stroke();
+    ctx.strokeStyle = '#c8a060';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(pos.x - barW / 2, barY); ctx.lineTo(pos.x + barW / 2, barY); ctx.stroke();
+    const colors = ['#f6a', '#6cf', '#fd6'];
+    for (let i = 0; i < 3; i++) {
+      const sx = pos.x - barW / 2 + (i + 1) * (barW / 4);
+      const sw = Math.sin(t * 2 + i * 1.7) * 4;
+      const sy = barY + 18 + Math.sin(t * 2 + i) * 3;
+      ctx.strokeStyle = '#b09060';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(sx, barY); ctx.lineTo(sx + sw, sy - 6); ctx.stroke();
+      drawStarShape(sx + sw, sy, 5, colors[i]);
+    }
+  }
+  if (level >= 8) {
+    // Warm glow around the tree house
+    ctx.save();
+    ctx.globalAlpha = 0.3 + 0.12 * Math.sin(t * 2);
+    ctx.strokeStyle = '#ffd45a';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.ellipse(pos.x, pos.y + 65, 46, 42, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+  if (level >= 9) {
+    // Gold star topper
+    const starY = Math.max(H * 0.10, pos.y - 58);
+    drawStarShape(pos.x, starY, 11, '#ffd24a');
+    ctx.strokeStyle = '#c89010';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(pos.x, starY, 11, 0, Math.PI * 2); ctx.stroke();
+  }
+  if (level >= 10) {
+    // Rainbow aura
+    ctx.save();
+    const colors = ['#f66', '#fa0', '#fd4', '#6d6', '#6cf', '#a6f'];
+    for (let i = 0; i < colors.length; i++) {
+      ctx.strokeStyle = colors[i];
+      ctx.globalAlpha = 0.45;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y + 40, 90 + i * 5, Math.PI * 1.05, Math.PI * 1.95);
+      ctx.stroke();
+    }
+    ctx.restore();
+    drawUpgradeSparkles(pos.x, pos.y - 20, t, 8);
+  }
+}
+
+function drawUpgradeExtras(pos, fp, mount, level, t) {
+  const oy = fp.oy || 0;
+  const centerY = pos.y + oy;
+  const boxTop = centerY - fp.h / 2;
+  const boxBottom = centerY + fp.h / 2;
+  const halfW = fp.w / 2;
+  const tall = fp.h >= 90;
+  const sideBaseY = tall ? H * 0.69 : Math.min(H * 0.69, boxBottom);
+
+  if (level >= 5) {
+    if (mount === 'wall') {
+      // Mini framed picture beside the item
+      const px = pos.x + halfW + 20;
+      const py = centerY;
+      ctx.fillStyle = '#8a6040';
+      drawRoundRect(px - 13, py - 12, 26, 24, 3); ctx.fill();
+      ctx.fillStyle = '#fff8e8';
+      drawRoundRect(px - 10, py - 9, 20, 18, 2); ctx.fill();
+      ctx.fillStyle = '#f4a442';
+      ctx.beginPath(); ctx.arc(px, py + 3, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(px - 5, py + 1); ctx.lineTo(px - 2, py - 5); ctx.lineTo(px + 1, py + 1); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(px + 1, py + 1); ctx.lineTo(px + 4, py - 5); ctx.lineTo(px + 7, py + 1); ctx.fill();
+      ctx.fillStyle = '#222';
+      ctx.beginPath(); ctx.arc(px - 2, py + 4, 1.2, 0, Math.PI * 2); ctx.arc(px + 2, py + 4, 1.2, 0, Math.PI * 2); ctx.fill();
+    } else {
+      // Potted plant beside the item
+      const px = pos.x + halfW + 18;
+      const baseY = sideBaseY - 4;
+      ctx.fillStyle = '#c07050';
+      drawRoundRect(px - 8, baseY - 10, 16, 12, 3); ctx.fill();
+      ctx.strokeStyle = '#4a8a4a';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(px, baseY - 10); ctx.lineTo(px, baseY - 24); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, baseY - 18); ctx.quadraticCurveTo(px - 8, baseY - 22, px - 10, baseY - 28); ctx.stroke();
+      ctx.fillStyle = '#5a5';
+      ctx.beginPath(); ctx.arc(px - 6, baseY - 22, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(px + 4, baseY - 25, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(px, baseY - 31, 5, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  if (level >= 6) {
+    if (mount === 'wall') {
+      // Hanging plant from the extra ledge
+      const ledgeY = pos.y + Math.min(26, fp.h * 0.25);
+      const px = pos.x - halfW + 16;
+      ctx.fillStyle = '#c07050';
+      drawRoundRect(px - 6, ledgeY - 2, 12, 9, 2); ctx.fill();
+      ctx.strokeStyle = '#4a8a4a';
+      ctx.lineWidth = 1.5;
+      for (let i = 0; i < 3; i++) {
+        const vx = px - 3 + i * 3;
+        ctx.beginPath();
+        ctx.moveTo(vx, ledgeY + 7);
+        ctx.quadraticCurveTo(vx - 4, ledgeY + 15, vx + 1, ledgeY + 24);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#5a5';
+      for (let i = 0; i < 4; i++) {
+        ctx.beginPath(); ctx.arc(px - 4 + (i % 2) * 7, ledgeY + 12 + i * 4, 2.5, 0, Math.PI * 2); ctx.fill();
+      }
+    } else {
+      // Second cushion + paw print
+      const px = pos.x - halfW - 18;
+      const baseY = sideBaseY - 6;
+      ctx.fillStyle = 'rgba(170,230,190,0.85)';
+      drawEllipse(px, baseY, 14, 6); ctx.fill();
+      ctx.strokeStyle = 'rgba(90,170,120,0.9)';
+      ctx.lineWidth = 1.5;
+      drawEllipse(px, baseY, 14, 6); ctx.stroke();
+      ctx.fillStyle = '#3a8a5a';
+      ctx.beginPath(); ctx.arc(px, baseY, 2.4, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(px - 4, baseY - 4, 1.5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(px, baseY - 5.5, 1.5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(px + 4, baseY - 4, 1.5, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  if (level >= 7) {
+    // Hanging star mobile above the item
+    const barY = Math.max(H * 0.10, boxTop - 44);
+    const barW = Math.min(76, Math.max(44, fp.w * 0.9));
+    const x1 = pos.x - barW / 2;
+    const x2 = pos.x + barW / 2;
+    ctx.strokeStyle = 'rgba(180,150,100,0.55)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x1, barY); ctx.lineTo(x1, boxTop); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x2, barY); ctx.lineTo(x2, boxTop); ctx.stroke();
+    ctx.strokeStyle = '#c8a060';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x1, barY); ctx.lineTo(x2, barY); ctx.stroke();
+    const colors = ['#f6a', '#6cf', '#fd6'];
+    for (let i = 0; i < 3; i++) {
+      const sx = x1 + (i + 1) * (barW / 4);
+      const sw = Math.sin(t * 2 + i * 1.7) * 4;
+      const sy = barY + 18 + Math.sin(t * 2 + i) * 3;
+      ctx.strokeStyle = '#b09060';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(sx, barY); ctx.lineTo(sx + sw, sy - 6); ctx.stroke();
+      drawStarShape(sx + sw, sy, 5, colors[i]);
+    }
+  }
+  if (level >= 8) {
+    // Soft glow outline
+    ctx.save();
+    ctx.globalAlpha = 0.3 + 0.12 * Math.sin(t * 2);
+    ctx.strokeStyle = '#ffd45a';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.ellipse(pos.x, centerY, halfW + 22, fp.h / 2 + 22, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+  if (level >= 9) {
+    drawCrown(pos.x, Math.max(H * 0.10, boxTop - 22), 11);
+  }
+  if (level >= 10) {
+    // Rainbow aura + extra sparkles
+    ctx.save();
+    const colors = ['#f66', '#fa0', '#fd4', '#6d6', '#6cf', '#a6f'];
+    for (let i = 0; i < colors.length; i++) {
+      ctx.strokeStyle = colors[i];
+      ctx.globalAlpha = 0.45;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(pos.x, centerY, halfW + 30 + i * 5, Math.PI * 1.05, Math.PI * 1.95);
+      ctx.stroke();
+    }
+    ctx.restore();
+    drawUpgradeSparkles(pos.x, centerY, t, 8);
+  }
+}
+
+function drawFurnitureUpgradeParts(id, level) {
+  const pos = getFurnitureXY(id);
+  const fp = getFurnitureFootprint(id);
+  const mount = getFurnitureMount(id);
+  const t = game.time || 0;
+  const oy = fp.oy || 0;
+  const boxBottom = pos.y + oy + fp.h / 2;
+  const boxTop = pos.y + oy - fp.h / 2;
+
+  if (id === 'cat_tree_house') {
+    drawCatTreeUpgrades(pos, level, t);
+    if (level >= 5) drawCatTreeHighUpgrades(pos, level, t);
+    return;
+  }
+
+  if (mount === 'wall') {
+    if (level >= 2) {
+      // Extra ledge with a tiny plant
+      const ledgeY = pos.y + Math.min(26, fp.h * 0.25);
+      ctx.fillStyle = '#a07050';
+      drawRoundRect(pos.x - 34, ledgeY, 68, 5, 2); ctx.fill();
+      ctx.fillStyle = '#8a6040';
+      ctx.fillRect(pos.x - 28, ledgeY + 5, 5, 8);
+      ctx.fillRect(pos.x + 23, ledgeY + 5, 5, 8);
+      ctx.fillStyle = '#d07850';
+      drawRoundRect(pos.x + 12, ledgeY - 8, 12, 8, 2); ctx.fill();
+      ctx.fillStyle = '#5a5';
+      ctx.beginPath(); ctx.arc(pos.x + 18, ledgeY - 12, 5, 0, Math.PI * 2); ctx.fill();
+    }
+    if (level >= 3) {
+      // String lights
+      const y = pos.y - Math.min(50, fp.h * 0.6);
+      ctx.strokeStyle = 'rgba(120,90,60,0.8)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(pos.x - 44, y);
+      ctx.quadraticCurveTo(pos.x, y + 12, pos.x + 44, y);
+      ctx.stroke();
+      const colors = ['#f66', '#ff0', '#6cf', '#8f6'];
+      for (let i = 0; i < 7; i++) {
+        const px = pos.x - 40 + i * 13.4;
+        const py = y + 8 - Math.sin((i / 6) * Math.PI) * 9;
+        ctx.fillStyle = colors[i % colors.length];
+        ctx.beginPath(); ctx.arc(px, py, 2.5, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    if (level >= 4) drawUpgradeSparkles(pos.x, boxTop + fp.h / 2, t, 5);
+    if (level >= 5) drawUpgradeExtras(pos, fp, mount, level, t);
+    return;
+  }
+
+  if (level >= 2) {
+    // Cushion near the item's base
+    ctx.fillStyle = 'rgba(255,210,120,0.55)';
+    drawEllipse(pos.x, pos.y + 8, 28, 8); ctx.fill();
+    ctx.strokeStyle = 'rgba(220,170,60,0.85)';
+    ctx.lineWidth = 2;
+    drawEllipse(pos.x, pos.y + 8, 28, 8); ctx.stroke();
+  }
+  if (level >= 3) {
+    // Play arch with dangling toy
+    const baseY = pos.y + 6;
+    ctx.strokeStyle = '#c8a060';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(pos.x - 22, baseY);
+    ctx.quadraticCurveTo(pos.x, baseY - 62, pos.x + 22, baseY);
+    ctx.stroke();
+    const sw = Math.sin(t * 2 + pos.x * 0.01) * 5;
+    ctx.strokeStyle = '#b09060';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(pos.x + sw * 0.3, baseY - 58);
+    ctx.lineTo(pos.x + sw, baseY - 32);
+    ctx.stroke();
+    ctx.fillStyle = '#f6a';
+    ctx.beginPath(); ctx.arc(pos.x + sw, baseY - 27, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fce';
+    ctx.beginPath(); ctx.arc(pos.x + sw - 1.5, baseY - 29, 1.5, 0, Math.PI * 2); ctx.fill();
+  }
+  if (level >= 4) drawUpgradeSparkles(pos.x, Math.max(boxTop, boxBottom - 48), t, 5);
+  if (level >= 5) drawUpgradeExtras(pos, fp, mount, level, t);
+}
+
+function drawFurnitureUpgrades() {
+  if (!Array.isArray(game.furniture)) return;
+  for (const id of game.furniture) {
+    const level = getFurnitureLevel(id);
+    if (level <= 1) continue;
+    drawFurnitureUpgradeParts(id, level);
+  }
 }

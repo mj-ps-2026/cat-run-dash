@@ -304,7 +304,11 @@ function updateCatAI(dt) {
       // Award pending care credit when activity finishes
       if (ai._pendingCredit) {
         const act = ai._pendingCredit;
-        const amount = ai._pendingCreditAmount || 1;
+        const baseAmount = ai._pendingCreditAmount || 1;
+        const upgradeBonus = typeof getNearbyFurnitureUpgradeBonus === 'function'
+          ? getNearbyFurnitureUpgradeBonus(ai.x, ai.y, act)
+          : 0;
+        const amount = baseAmount + upgradeBonus;
         const prev = game.care[act];
         game.care[act] = Math.min(MAX_PER_ACTIVITY, game.care[act] + amount);
         const gained = game.care[act] - prev;

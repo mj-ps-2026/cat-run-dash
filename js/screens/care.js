@@ -1165,6 +1165,7 @@ function checkGrowth() {
 }
 
 function buyItem(item) {
+  if (item && item.isUpgrade) { buyFurnitureUpgrade(item.baseId); return; }
   const price = typeof getStorePrice === 'function' ? getStorePrice(item) : item.price;
   if (item.growBoost && game.growBoostUsed) return;
   if (item.growBoost && getCurrentStage() >= 3) {
@@ -1233,6 +1234,28 @@ function buyItem(item) {
       addFloat(400, 200, `${item.name} — open Cat supplies to equip`, '#8d6', { screen: true });
     }
   }
+}
+
+function buyFurnitureUpgrade(baseId) {
+  if (!game.furniture.includes(baseId)) return;
+  const level = getFurnitureLevel(baseId);
+  if (level >= FURNITURE_MAX_LEVEL) return;
+  const next = level + 1;
+  const price = getFurnitureUpgradePrice(baseId, next);
+  if (game.money < price) {
+    sfxNope();
+    addFloat(400, 200, 'Not enough $!', '#f44', { screen: true });
+    return;
+  }
+  game.money -= price;
+  if (!game.furnitureLevels || typeof game.furnitureLevels !== 'object') game.furnitureLevels = {};
+  game.furnitureLevels[baseId] = next;
+  sfxBuy();
+  const base = STORE_ITEMS.find(it => it.id === baseId);
+  const name = base ? base.name : 'Furniture';
+  addFloat(400, 200, `${name} → ${getFurnitureLevelName(baseId, next)}!`, '#fc4', { screen: true });
+  if (next >= FURNITURE_MAX_LEVEL) setTimeout(() => sfxComplete(), 150);
+  if (typeof saveGame === 'function') saveGame();
 }
 
 // Confirms a pending furniture purchase into the chosen room
