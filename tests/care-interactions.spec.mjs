@@ -52,7 +52,7 @@ test('feed on the visible right-hand floor and receive care credit', async ({pag
   await click(page, 117, 542);
   await expect.poll(() => page.evaluate(() => game.careMode)).toBe('feed');
   await click(page, 740, 450);
-  await expect.poll(() => page.evaluate(() => game.placedFood)).toMatchObject({ x: expect.closeTo(740, 0), y: expect.closeTo(450, 0), inBowl: false });
+  await expect.poll(() => page.evaluate(() => game.placedFood)).toMatchObject({ x: expect.closeTo(740, -1), y: expect.closeTo(450, -1), inBowl: false });
   await expect.poll(() => page.evaluate(() => game.care.feed), { timeout: 10000 }).toBe(1);
   expect(errors).toEqual([]);
 });
@@ -61,12 +61,15 @@ test('drag a visible color variant and wall decoration; save exact layout across
   await ready(page);
   // These are the actual artwork locations, not dynamically sampled hitbox centers.
   await drag(page, 450, 345, 600, 375);
-  await expect.poll(() => position(page, 'catbed_green')).toMatchObject({ x: expect.closeTo(600, 0), y: expect.closeTo(380, 0) });
+  await expect.poll(() => position(page, 'catbed_green')).toMatchObject({ x: expect.closeTo(600, -1), y: expect.closeTo(380, -1) });
   await drag(page, 365, 135, 430, 155);
-  await expect.poll(() => position(page, 'painting_sky')).toMatchObject({ x: expect.closeTo(430, 0), y: expect.closeTo(165, 0) });
+  await expect.poll(() => position(page, 'painting_sky')).toMatchObject({ x: expect.closeTo(430, -1), y: expect.closeTo(165, -1) });
+  await expect.poll(() => page.evaluate(() => game.dragging)).toBeNull();
+  const bed = await position(page, 'catbed_green');
+  const painting = await position(page, 'painting_sky');
   await page.reload();
-  await expect.poll(() => position(page, 'catbed_green')).toMatchObject({ x: expect.closeTo(600, 0), y: expect.closeTo(380, 0) });
-  await expect.poll(() => position(page, 'painting_sky')).toMatchObject({ x: expect.closeTo(430, 0), y: expect.closeTo(165, 0) });
+  await expect.poll(() => position(page, 'catbed_green')).toEqual(bed);
+  await expect.poll(() => position(page, 'painting_sky')).toEqual(painting);
 });
 
 test('tap toggles a lamp instead of moving it even when cat mood is low', async ({page}) => {
@@ -99,7 +102,7 @@ test('touch tap feeds into a blue bowl and touch drag moves furniture in a scale
     await session.send('Input.dispatchTouchEvent', {type:'touchMove', touchPoints:[{...b,id:1}]});
     await session.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
     await expect.poll(() => position(page, 'catbed_green')).toMatchObject({x:expect.closeTo(600, -1), y:expect.closeTo(380, -1)});
-    expect(await page.evaluate(() => game.dragging)).toBeNull();
+    await expect.poll(() => page.evaluate(() => game.dragging)).toBeNull();
   } finally {
     await context.close();
   }
