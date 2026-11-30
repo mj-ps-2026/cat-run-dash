@@ -4,7 +4,7 @@
 // ============================================================
 
 const keys = {};
-const mouse = { x: 0, y: 0, clicked: false, down: false };
+const mouse = { x: 0, y: 0, clicked: false, down: false, press: null };
 
 const touchCtrl = {
   isTouch: false,
@@ -35,29 +35,87 @@ const CHASE_SCRATCH_TOUCH_X = 600, CHASE_SCRATCH_TOUCH_Y = 500, CHASE_SCRATCH_TO
 document.addEventListener('keydown', e => { keys[e.code] = true; });
 document.addEventListener('keyup', e => { keys[e.code] = false; });
 
-// --- Mouse ---
-canvas.addEventListener('mousemove', e => {
-  const rect = canvas.getBoundingClientRect();
-  mouse.x = (e.clientX - rect.left) * (W / rect.width);
-  mouse.y = (e.clientY - rect.top) * (H / rect.height);
-});
-canvas.addEventListener('mousedown', () => { mouse.down = true; });
-canvas.addEventListener('mouseup', () => { mouse.down = false; });
-window.addEventListener('mouseup', () => { mouse.down = false; });
-canvas.addEventListener('click', e => {
-  const rect = canvas.getBoundingClientRect();
-  mouse.x = (e.clientX - rect.left) * (W / rect.width);
-  mouse.y = (e.clientY - rect.top) * (H / rect.height);
-  mouse.clicked = true;
-});
+// Keep the original grab point and track motion between animation frames.
+function isCareControlAt(x, y) {
+  return hitBox(x, y, 10, 10, 110, 32)
+    || hitBox(x, y, 125, 10, 35, 32)
+    || hitBox(x, y, 165, 10, 72, 32)
+    || hitBox(x, y, 10, 50, 110, 38)
+    || hitBox(x, y, 10, 95, 110, 22)
+    || hitBox(x, y, 10, 130, 125, 36)
+    || hitBox(x, y, 10, 175, 125, 36)
+    || hitBox(x, y, W - 120, 10, 110, 35)
+    || (y >= H - 85 && y <= H - 30);
+}
 
-canvas.addEventListener('wheel', e => {
-  if (game.screen !== 'care') return;
-  e.preventDefault();
-  const maxS = Math.max(0, HOME_TOTAL_W - W);
-  const delta = e.deltaY + e.deltaX;
-  game.homeScrollX = Math.max(0, Math.min(maxS, (game.homeScrollX || 0) + delta * 0.65));
-}, { passive: false });
+function beginUiPress(p) {
+  const scroll = game.homeScrollX || 0;
+  const screen = game.screen;
+  const onFurniture = screen === 'care' && getFurnitureHitboxes().some(b =>
+    hitBox(p.x + scroll, p.y, b.x, b.y, b.w, b.h));
+  mouse.x = p.x;
+  mouse.y = p.y;
+  mouse.clicked = false;
+  mouse.down = true;
+  mouse.press = {
+    x: p.x, y: p.y, scroll, screen, moved: false, cancelled: false,
+    handled: false,
+    pan: screen === 'care' && p.y < H * 0.30 && !isCareControlAt(p.x, p.y) && !onFurniture,
+  };
+}
+
+function moveUiPress(p) {
+  mouse.x = p.x;
+  mouse.y = p.y;
+  const press = mouse.press;
+  if (!mouse.down || !press) return;
+  if (Math.hypot(p.x - press.x, p.y - press.y) > 6) press.moved = true;
+  if (press.pan && press.moved && game.screen === 'care') {
+    const maxS = Math.max(0, HOME_TOTAL_W - W);
+    game.homeScrollX = Math.max(0, Math.min(maxS, press.scroll - (p.x - press.x)));
+  }
+}
+
+function finishUiPress(p, cancelled = false) {
+  if (!mouse.down || !mouse.press) return;
+  moveUiPress(p);
+  const press = mouse.press;
+  press.cancelled = cancelled;
+  mouse.down = false;
+  const inside = p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= H;
+  const tapOnly = press.screen === 'care' || press.screen === 'store';
+  mouse.clicked = !cancelled && inside && press.screen === game.screen && (!tapOnly || !press.moved);
+}
+
+// --- Mouse ---
+canvas.addEventListener('mousedown', e => {
+  if (e.button !== 0 || touchCtrl.uiId !== null) return;
+  touchCtrl.isTouch = false;
+  beginUiPress(touchToCanvas(e, canvas.getBoundingClientRect()));
+});
+canvas.addEventListener('mousemove', e => {
+  if (touchCtrl.uiId !== null) return;
+  moveUiPress(touchToCanvas(e, canvas.getBoundingClientRect()));
+});
+window.addEventListener('mousemove', e => {
+  if (mouse.down && touchCtrl.uiId === null && e.target !== canvas) {
+    moveUiPress(touchToCanvas(e, canvas.getBoundingClientRect()));
+  }
+});
+window.addEventListener('mouseup', e => {
+  if (e.button === 0 && touchCtrl.uiId === null) {
+    finishUiPress(touchToCanvas(e, canvas.getBoundingClientRect()));
+  }
+});
+window.addEventListener('blur', () => {
+  finishUiPress({ x: mouse.x, y: mouse.y }, true);
+  touchCtrl.uiId = null;
+  touchCtrl.dashId = null;
+  touchCtrl.dashActive = false;
+  touchCtrl.walkScratchId = null;
+  touchCtrl.chaseScratchId = null;
+  for (const key of Object.keys(keys)) keys[key] = false;
+});
 
 // --- Touch helpers ---
 function touchToCanvas(t, rect) {
@@ -118,46 +176,11 @@ canvas.addEventListener('touchstart', e => {
       continue;
     }
 
-    // Care: drag sky/wall to pan between rooms (no keyboard needed)
-    if (game.screen === 'care') {
-      const topUI = hitBox(p.x, p.y, 0, 0, 290, 155) || hitBox(p.x, p.y, W - 130, 0, 120, 45);
-      // Don't start panning when the touch landed on furniture — let it drag instead
-      let overFurniture = false;
-      if (typeof getFurnitureHitboxes === 'function') {
-        const wx = p.x + (game.homeScrollX || 0);
-        const boxes = getFurnitureHitboxes();
-        for (const b of boxes) {
-          if (wx >= b.x && wx <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) {
-            overFurniture = true;
-            break;
-          }
-        }
-      }
-      if (p.y < H * 0.30 && !topUI && !overFurniture) {
-        touchCtrl.careScrollMode = true;
-        touchCtrl.careScrollStartX = p.x;
-        touchCtrl.careScroll0 = game.homeScrollX || 0;
-        mouse.x = p.x;
-        mouse.y = p.y;
-        mouse.down = true;
-        touchCtrl.uiId = t.identifier;
-        touchCtrl.uiStartX = p.x;
-        touchCtrl.uiStartY = p.y;
-        touchCtrl.uiMoved = false;
-        touchCtrl.scrollLastY = p.y;
-        continue;
-      }
-    }
-
-    // UI touch (also used for click-to-move steering)
-    mouse.x = p.x;
-    mouse.y = p.y;
-    mouse.down = true;
+    // One finger owns the UI gesture; other fingers cannot steal a drag.
+    if (touchCtrl.uiId !== null || mouse.down) continue;
     touchCtrl.uiId = t.identifier;
-    touchCtrl.uiStartX = p.x;
-    touchCtrl.uiStartY = p.y;
-    touchCtrl.uiMoved = false;
     touchCtrl.scrollLastY = p.y;
+    beginUiPress(p);
   }
 }, { passive: false });
 
@@ -170,18 +193,11 @@ canvas.addEventListener('touchmove', e => {
 
     // UI touch (handles steering + store scroll + care sky pan)
     if (t.identifier === touchCtrl.uiId) {
-      mouse.x = p.x;
-      mouse.y = p.y;
-      const dist = Math.hypot(p.x - touchCtrl.uiStartX, p.y - touchCtrl.uiStartY);
-      if (dist > 10) touchCtrl.uiMoved = true;
-      if (touchCtrl.careScrollMode && game.screen === 'care') {
-        const maxS = Math.max(0, HOME_TOTAL_W - W);
-        const dx = p.x - touchCtrl.careScrollStartX;
-        game.homeScrollX = Math.max(0, Math.min(maxS, touchCtrl.careScroll0 - dx));
-      } else if (game.screen === 'store') {
+      moveUiPress(p);
+      if (game.screen === 'store' && mouse.press && mouse.press.moved) {
         game.storeScroll += (touchCtrl.scrollLastY - p.y) * 1.5;
-        touchCtrl.scrollLastY = p.y;
       }
+      touchCtrl.scrollLastY = p.y;
     }
   }
 }, { passive: false });
@@ -210,12 +226,7 @@ function handleTouchEnd(e) {
     if (t.identifier === touchCtrl.uiId) {
       const rect = canvas.getBoundingClientRect();
       const p = touchToCanvas(t, rect);
-      mouse.x = p.x;
-      mouse.y = p.y;
-      const skipCareTap = touchCtrl.careScrollMode && touchCtrl.uiMoved;
-      touchCtrl.careScrollMode = false;
-      if (!skipCareTap) mouse.clicked = true;
-      mouse.down = false;
+      finishUiPress(p, e.type === 'touchcancel');
       touchCtrl.uiId = null;
     }
   }
@@ -231,7 +242,7 @@ canvas.addEventListener('wheel', e => {
   } else if (game.screen === 'care') {
     e.preventDefault();
     const maxS = Math.max(0, HOME_TOTAL_W - W);
-    game.homeScrollX = Math.max(0, Math.min(maxS, (game.homeScrollX || 0) + e.deltaY * 0.85));
+    game.homeScrollX = Math.max(0, Math.min(maxS, (game.homeScrollX || 0) + (e.deltaY + e.deltaX) * 0.85));
   }
 }, { passive: false });
 

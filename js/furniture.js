@@ -20,7 +20,18 @@ function getFurnitureOffset(id) {
   const def = FURNITURE_DEFAULTS[id];
   if (!def) return { dx: 0, dy: 0 };
   const pos = getFurnitureXY(id);
-  return { dx: pos.x - def.x, dy: pos.y - def.y };
+  // Several variants reuse the base artwork at its original coordinates.
+  // Translate from the artwork's real anchor, not the variant's default.
+  const artX = {
+    catbed_green: 150, scratchpost_dark: 480, cattower_pink: 520,
+    foodbowl_blue: 200, fountain_gold: 100, blanket_blue: 410,
+    blanket_pink: 410, plant_flower: 70, toybox_pink: 258,
+    nightlight_star: 540, painting_sky: 375, cat_sofa: 980,
+    scratching_mat: 1725, food_mat: 2148,
+  };
+  // Tall gym and tree-house drawings are centered on their movable anchor.
+  const artY = { cat_gym: 385, cat_tree_house: 416 };
+  return { dx: pos.x - (artX[id] ?? def.x), dy: pos.y - (artY[id] ?? def.y) };
 }
 
 function isLampOn(id) {
@@ -37,7 +48,9 @@ function getFurnitureYRange(id) {
     const maxY = Math.min(H * 0.56, H * 0.63 - oy - fp.h / 2);
     return { minY, maxY: Math.max(minY, maxY) };
   }
-  return { minY: H * 0.40, maxY: H * 0.68 };
+  const minY = H * 0.40;
+  const maxY = Math.min(H * 0.68, H - 90 - oy - fp.h / 2);
+  return { minY: Math.min(minY, maxY), maxY };
 }
 
 function furnitureBoxAt(id, x, y) {
@@ -73,7 +86,13 @@ function fixFurniturePositionsOutOfUI() {
   if (!Array.isArray(game.furniture) || !game.furniturePos) return;
   let changed = false;
   for (const id of game.furniture) {
-    const room = Math.max(0, Math.min(HOME_ROOMS - 1, Math.floor(getFurnitureXY(id).x / HOME_ROOM_W)));
+    const pos = getFurnitureXY(id);
+    const valid = Number.isFinite(pos.x) && Number.isFinite(pos.y)
+      && pos.x >= 0 && pos.x <= HOME_TOTAL_W && pos.y >= 0 && pos.y <= H - 85
+      && !isUnderCareUI(pos.x, pos.y);
+    // Never reset a valid saved arrangement just because the game reloaded.
+    if (valid) continue;
+    const room = Math.max(0, Math.min(HOME_ROOMS - 1, Math.floor((Number.isFinite(pos.x) ? pos.x : 0) / HOME_ROOM_W)));
     const newPos = findFurnitureSpot(id, room);
     if (JSON.stringify(game.furniturePos[id]) !== JSON.stringify(newPos)) {
       game.furniturePos[id] = newPos;
