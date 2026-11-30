@@ -808,10 +808,12 @@ function drawCare(dt) {
         minY = range.minY;
         maxY = range.maxY;
       }
-      game.furniturePos[id] = {
+      let next = {
         x: Math.max(30, Math.min(HOME_TOTAL_W - 30, newX)),
         y: Math.max(minY, Math.min(maxY, newY))
       };
+      if (!sx && typeof keepFurnitureOutOfUI === 'function') next = keepFurnitureOutOfUI(next.x, next.y);
+      game.furniturePos[id] = next;
       game.dragging.moved = true;
     }
 

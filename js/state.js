@@ -235,6 +235,7 @@ function loadGame() {
     }
     // Init cat behavior AI if we have a cat
     if (game.currentCat !== null) initCatAI();
+    if (typeof fixFurniturePositionsOutOfUI === 'function') fixFurniturePositionsOutOfUI();
     return true;
   } catch (e) { return false; }
 }

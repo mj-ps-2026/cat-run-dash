@@ -43,6 +43,7 @@ canvas.addEventListener('mousemove', e => {
 });
 canvas.addEventListener('mousedown', () => { mouse.down = true; });
 canvas.addEventListener('mouseup', () => { mouse.down = false; });
+window.addEventListener('mouseup', () => { mouse.down = false; });
 canvas.addEventListener('click', e => {
   const rect = canvas.getBoundingClientRect();
   mouse.x = (e.clientX - rect.left) * (W / rect.width);

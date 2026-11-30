@@ -54,6 +54,34 @@ function rectOverlapArea(a, b, pad) {
   return Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
 }
 
+function isUnderCareUI(x, y) {
+  return (x >= 10 && x <= 260 && y >= 10 && y <= 120)
+    || (x >= W - 120 && x <= W - 10 && y >= 10 && y <= 45)
+    || (x >= 10 && x <= 135 && y >= 130 && y <= 211);
+}
+
+function keepFurnitureOutOfUI(x, y) {
+  if (x <= 260 && y <= 120) {
+    x = 261;
+  } else if (x <= 135 && y >= 130 && y <= 211) {
+    x = 136;
+  }
+  return { x, y };
+}
+
+function fixFurniturePositionsOutOfUI() {
+  if (!Array.isArray(game.furniture) || !game.furniturePos) return;
+  let changed = false;
+  for (const id of game.furniture) {
+    const pos = getFurnitureXY(id);
+    if (!isUnderCareUI(pos.x, pos.y)) continue;
+    const room = Math.max(0, Math.min(HOME_ROOMS - 1, Math.floor(pos.x / HOME_ROOM_W)));
+    game.furniturePos[id] = findFurnitureSpot(id, room);
+    changed = true;
+  }
+  if (changed && typeof saveGame === 'function') saveGame();
+}
+
 function getPlacementObstacles(excludeId) {
   const obstacles = [];
   (game.furniture || []).forEach(id => {
@@ -99,6 +127,7 @@ function findFurnitureSpot(itemId, roomIndex) {
 
   for (const y of rows) {
     for (let x = minX; x <= maxX; x += step) {
+      if (isUnderCareUI(x, y)) continue;
       const box = furnitureBoxAt(itemId, x, y);
       if (box.x < roomStart + 6 || box.x + box.w > roomStart + HOME_ROOM_W - 6) continue;
       if (box.y < H * 0.10 || box.y + box.h > H * 0.74) continue;
