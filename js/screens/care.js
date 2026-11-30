@@ -52,62 +52,28 @@ function updateCare(dt) {
     const maxS = Math.max(0, HOME_TOTAL_W - W);
     if (keys['ArrowLeft']) game.homeScrollX = Math.max(0, (game.homeScrollX || 0) - 280 * dt);
     if (keys['ArrowRight']) game.homeScrollX = Math.min(maxS, (game.homeScrollX || 0) + 280 * dt);
-    // Mouse: drag sky/wall to pan (same as touch)
-    if (mouse.down && !touchCtrl.isTouch && !game.dragging) {
-      const topUI = hitBox(mouse.x, mouse.y, 0, 0, 290, 155) || hitBox(mouse.x, mouse.y, W - 130, 0, 120, 45);
-      // Don't steal drags: skip pan when pressing on furniture (lets wall items be dragged)
-      let overFurniture = false;
-      if (mouse.y < H * 0.30 && !topUI) {
-        const hbx = mouse.x + (game.homeScrollX || 0);
-        for (const b of getFurnitureHitboxes()) {
-          if (hbx >= b.x && hbx <= b.x + b.w && mouse.y >= b.y && mouse.y <= b.y + b.h) {
-            overFurniture = true;
-            break;
-          }
-        }
-      }
-      if (mouse.y < H * 0.30 && !topUI && !overFurniture) {
-        if (game._carePanLastX !== undefined) {
-          game.homeScrollX = Math.max(0, Math.min(maxS, (game.homeScrollX || 0) - (mouse.x - game._carePanLastX) * 1.15));
-        }
-        game._carePanLastX = mouse.x;
-      } else {
-        game._carePanLastX = undefined;
-      }
-    } else {
-      game._carePanLastX = undefined;
-    }
-    // Desktop: hold on floor to steer cat (same mechanic as walk/backyard)
-    if (!touchCtrl.isTouch && mouse.down && !game.dragging && !game.laserActive && !game.throwGrab && !game.careMode && !game.scoopDragging && !game.litterCleaning) {
-      const mx = mouse.x, my = mouse.y;
-      const sx = game.homeScrollX || 0;
-      const wx = mx + sx;
-      const onButton = hitBox(mx, my, 10, 10, 250, 110) || hitBox(mx, my, W - 120, 10, 110, 35)
-        || hitBox(mx, my, 10, 130, 125, 36) || hitBox(mx, my, 10, 175, 125, 36);
-      const inRoom = my > 70 && my < H - 90 && mx > 0 && mx < W - 150;
-      const panSky = my < H * 0.30;
-      if (inRoom && !onButton && !panSky) {
-        const boxes = getFurnitureHitboxes();
-        let onFurniture = false;
-        for (const box of boxes) {
-          if (wx >= box.x && wx <= box.x + box.w && my >= box.y && my <= box.y + box.h) {
-            onFurniture = true;
-            break;
-          }
-        }
-        const cab = { x: HOME_ROOM_W * 2 + 22, y: H * 0.26, w: 58, h: 118 };
-        if (wx >= cab.x && wx <= cab.x + cab.w && my >= cab.y && my <= cab.y + cab.h) onFurniture = true;
-        if (!onFurniture) {
-          const ai = game.catAI;
-          const dist = Math.hypot(wx - ai.x, my - ai.y);
-          if (dist > 10) {
-            ai.targetX = Math.max(50, Math.min(HOME_TOTAL_W - 160, wx));
-            ai.targetY = Math.max(250, Math.min(H * 0.63, my));
-            ai._queuedBehavior = 'idle';
-            ai.state = 'walking';
-            ai.stateTimer = 99;
-            ai.nextStateTimer = 2;
-          }
+    // Steering starts only on open floor, never on a control, furniture, or a pan.
+    const press = mouse.press;
+    if (mouse.down && press && press.screen === 'care' && press.moved && !press.pan &&
+        !press.handled && !isCareControlAt(press.x, press.y) && !game.dragging &&
+        !game.laserActive && !game.throwGrab && !game.careMode &&
+        !game.scoopDragging && !game.litterCleaning && !game.placedFood) {
+      const px = press.x + press.scroll;
+      const onFurniture = getFurnitureHitboxes().some(b => hitBox(px, press.y, b.x, b.y, b.w, b.h));
+      const onFixture = hitBox(px, press.y, 6, H * 0.29, 66, H * 0.46)
+        || hitBox(px, press.y, HOME_ROOM_W * 2 - 64, H * 0.30, 56, H * 0.42)
+        || hitBox(px, press.y, HOME_ROOM_W * 2 + 22, H * 0.26, 58, 118);
+      if (!onFurniture && !onFixture && press.y >= H * 0.30 && press.y < H - 85 &&
+          !isCareControlAt(mouse.x, mouse.y)) {
+        const ai = game.catAI;
+        const wx = mouse.x + (game.homeScrollX || 0);
+        if (Math.hypot(wx - ai.x, mouse.y - ai.y) > 10) {
+          ai.targetX = Math.max(35, Math.min(HOME_TOTAL_W - 35, wx));
+          ai.targetY = Math.max(250, Math.min(H * 0.63, mouse.y));
+          ai._queuedBehavior = 'idle';
+          ai.state = 'walking';
+          ai.stateTimer = 99;
+          ai.nextStateTimer = 2;
         }
       }
     }
@@ -306,6 +272,7 @@ function drawCare(dt) {
   const sx = game.homeScrollX || 0;
   const mx = mouse.x, my = mouse.y;
   const wx = mx + sx;
+  const press = mouse.press && mouse.press.screen === 'care' ? mouse.press : null;
 
   // Scrolling world layer (wider than the viewport)
   ctx.save();
@@ -581,7 +548,7 @@ function drawCare(dt) {
         game.screen = 'walk';
       } else if (act === 'feed') {
         sfxClick();
-        if (game.isNight || game.catAI.state === 'sleeping') {
+        if (game.isNight) {
           addFloat(catX, catY - 60, 'Cat is sleeping! 😴', '#f87');
         } else {
           game.careMode = 'feed';
@@ -677,8 +644,12 @@ function drawCare(dt) {
     }
 
     // Start dragging scooper on mouse DOWN (not clicked)
-    const isStartingDrag = mouse.down && !game.scoopDragging && onScooperArea;
+    const isStartingDrag = mouse.down && press && !press.handled && !press.pan &&
+      !game.careMode && !game.scoopDragging &&
+      !isCareControlAt(press.x, press.y) &&
+      hitBox(press.x + press.scroll, press.y, lp.x + 25, lp.y - 10, 35, 50);
     if (isStartingDrag && !game.dragging) {
+      press.handled = true;
       sfxClick();
       const sxWorld = lp.x + 38;
       const syWorld = lp.y + 8;
@@ -776,8 +747,7 @@ function drawCare(dt) {
 
   // Drag furniture or click-to-interact (wx = screen X + scroll, world space)
   if (game.screen === 'care') {
-    const onButton = hitBox(mx, my, 10, 10, 250, 110) || hitBox(mx, my, W - 120, 10, 110, 35)
-      || hitBox(mx, my, 10, 130, 125, 36) || hitBox(mx, my, 10, 175, 125, 36);
+    const onButton = isCareControlAt(mx, my);
 
     if (mouse.clicked && !onButton) {
       const doorX = 6, doorY = H * 0.29, doorW = 66, doorH = H * 0.46;
@@ -796,77 +766,80 @@ function drawCare(dt) {
       }
     }
 
-    // Handle drag in progress
-    if (game.dragging && mouse.down) {
-      const id = game.dragging.id;
-      const newX = wx - game.dragging.offX;
-      const newY = my - game.dragging.offY;
-      let minY = 100;
-      let maxY = H * 0.65;
-      if (!id.startsWith('toy_') && typeof getFurnitureYRange === 'function') {
-        const range = getFurnitureYRange(id);
-        minY = range.minY;
-        maxY = range.maxY;
-      }
-      let next = {
-        x: Math.max(30, Math.min(HOME_TOTAL_W - 30, newX)),
-        y: Math.max(minY, Math.min(maxY, newY))
-      };
-      if (!sx && typeof keepFurnitureOutOfUI === 'function') next = keepFurnitureOutOfUI(next.x, next.y);
-      game.furniturePos[id] = next;
-      game.dragging.moved = true;
-    }
-
-    // End drag
-    if (game.dragging && !mouse.down) {
-      const wasDrag = game.dragging.moved;
-      game.dragging = null;
-      // If it was a real drag (moved), don't treat as click
-      if (wasDrag) { mouse.clicked = false; }
-    }
-
-    // Start drag on mousedown — special toys: laser, throwables
+    // Acquire once at the actual down point, even if down/move/up happened
+    // between frames. A tap never moves the item or consumes its click.
     const THROWABLE_TOYS = ['yarn', 'bell', 'mousetoy', 'fish_toy', 'crinkle_ball', 'bouncy_ball', 'catnip_mouse'];
-    if (mouse.down && !game.dragging && !game.laserActive && !game.throwGrab && !game.careMode && !game.scoopDragging && !game.litterCleaning) {
-      const boxes = getFurnitureHitboxes();
+    if (press && !press.handled && !press.pan && !press.cancelled &&
+        (mouse.down || press.moved) && !game.dragging && !game.laserActive &&
+        !game.throwGrab && !game.careMode && !game.scoopDragging && !game.litterCleaning &&
+        !isCareControlAt(press.x, press.y)) {
+      const startX = press.x + press.scroll, startY = press.y;
+      const boxes = getFurnitureHitboxes().slice().reverse();
       for (const box of boxes) {
-        if (box.dragId && wx >= box.x && wx <= box.x + box.w && my >= box.y && my <= box.y + box.h && !onButton) {
-          if (box.dragId === 'litterbox') {
-            const lp = getFurnitureXY('litterbox');
-            const trx = lp.x - 22, ty = lp.y - 4, tw = 44, th = 26;
-            const inTray = wx >= trx && wx <= trx + tw && my >= ty && my <= ty + th;
-            if ((game.litterboxDirt || 0) > 0.02 && inTray) break;
-          }
-          // Laser toy
-          if (box.label === 'Laser') {
-            game.laserActive = true;
-            game.laserDotX = wx;
-            game.laserDotY = my;
-            break;
-          }
-          // Throwable toy — grab it
-          if (box.dragId.startsWith('toy_')) {
-            const tidx = parseInt(box.dragId.split('_')[1]);
-            const toyId = game.ownedToys[tidx];
-            if (THROWABLE_TOYS.includes(toyId)) {
-              game.throwGrab = { toyIdx: tidx, startX: wx, startY: my, curX: wx, curY: my };
-              break;
-            }
-          }
-          const pos = box.dragId.startsWith('toy_') ? getToyXY(parseInt(box.dragId.split('_')[1])) : getFurnitureXY(box.dragId);
-          game.dragging = { id: box.dragId, offX: wx - pos.x, offY: my - pos.y, moved: false };
+        if (!box.dragId || !hitBox(startX, startY, box.x, box.y, box.w, box.h)) continue;
+        press.handled = true;
+        if (box.dragId === 'litterbox') {
+          const lp = getFurnitureXY('litterbox');
+          if ((game.litterboxDirt || 0) > 0.02 &&
+              hitBox(startX, startY, lp.x - 22, lp.y - 4, 44, 26)) break;
+        }
+        if (box.label === 'Laser') {
+          game.laserActive = mouse.down;
+          game.laserDotX = wx;
+          game.laserDotY = my;
           break;
         }
+        if (box.dragId.startsWith('toy_')) {
+          const tidx = Number(box.dragId.split('_')[1]);
+          if (THROWABLE_TOYS.includes(game.ownedToys[tidx])) {
+            game.throwGrab = { toyIdx: tidx, startX, startY, curX: wx, curY: my };
+            break;
+          }
+        }
+        const pos = box.dragId.startsWith('toy_') ? getToyXY(Number(box.dragId.split('_')[1])) : getFurnitureXY(box.dragId);
+        game.dragging = {
+          id: box.dragId, offX: startX - pos.x, offY: startY - pos.y,
+          original: { x: pos.x, y: pos.y }, hadPosition: !!game.furniturePos[box.dragId], moved: false,
+        };
+        break;
       }
+    }
+
+    if (game.dragging && press && press.moved && !press.cancelled) {
+      const drag = game.dragging;
+      const id = drag.id;
+      const toy = id.startsWith('toy_');
+      const range = toy ? { minY: 100, maxY: H * 0.65 } : getFurnitureYRange(id);
+      const margin = toy ? 15 : Math.max(30, getFurnitureFootprint(id).w / 2);
+      let next = {
+        x: Math.max(margin, Math.min(HOME_TOTAL_W - margin, wx - drag.offX)),
+        y: Math.max(range.minY, Math.min(range.maxY, my - drag.offY)),
+      };
+      if (!sx) next = keepFurnitureOutOfUI(next.x, next.y);
+      game.furniturePos[id] = next;
+      drag.moved = true;
+    }
+    if (game.dragging && !mouse.down) {
+      const drag = game.dragging;
+      if (press && press.cancelled && drag.moved) {
+        if (drag.hadPosition) game.furniturePos[drag.id] = drag.original;
+        else delete game.furniturePos[drag.id];
+      } else if (drag.moved) {
+        saveGame();
+      }
+      if (drag.moved) mouse.clicked = false;
+      game.dragging = null;
     }
 
     // Release throw — launch the toy!
     if (game.throwGrab && !mouse.down) {
       const tg = game.throwGrab;
+      tg.curX = wx;
+      tg.curY = my;
       const dx = tg.curX - tg.startX;
       const dy = tg.curY - tg.startY;
       const dist = Math.hypot(dx, dy);
-      if (dist > 10) {
+      if (dist > 10 && !(press && press.cancelled)) {
         // Fling it!
         game.thrownToy = {
           id: game.ownedToys[tg.toyIdx],
@@ -880,45 +853,9 @@ function drawCare(dt) {
       game.throwGrab = null;
     }
 
-    // Touch drag-to-move on open floor (without keyboard)
-    const touchDragMove =
-      touchCtrl.isTouch &&
-      touchCtrl.uiId !== null &&
-      mouse.down &&
-      !onButton &&
-      !game.dragging &&
-      !game.laserActive &&
-      !game.throwGrab &&
-      !game.careMode;
-    if (touchDragMove) {
-      const inRoom = my > 70 && my < H - 90 && mx > 0 && mx < W - 150;
-      if (inRoom) {
-        const boxes = getFurnitureHitboxes();
-        let onFurniture = false;
-        for (const box of boxes) {
-          if (wx >= box.x && wx <= box.x + box.w && my >= box.y && my <= box.y + box.h) {
-            onFurniture = true;
-            break;
-          }
-        }
-        if (!onFurniture) {
-          const ai = game.catAI;
-          const dist = Math.hypot(wx - ai.x, my - ai.y);
-          if (dist > 12) {
-            ai.targetX = Math.max(50, Math.min(HOME_TOTAL_W - 160, wx));
-            ai.targetY = Math.max(250, Math.min(H * 0.63, my));
-            ai._queuedBehavior = 'idle';
-            ai.state = 'walking';
-            ai.stateTimer = 99;
-            ai.nextStateTimer = 2;
-          }
-        }
-      }
-    }
-
     // Click-to-interact (only if not dragging)
     if (mouse.clicked && !game.dragging && !game.scoopDragging && !game.litterCleaning) {
-      const inRoom = my > 70 && my < H - 90 && mx > 0 && mx < W - 150;
+      const inRoom = my > 70 && my < H - 85 && mx >= 0 && mx <= W;
       if (inRoom && !onButton) {
         let skipRoomInteract = false;
         if (game.floorPoops && game.floorPoops.length > 0) {
@@ -947,9 +884,13 @@ function drawCare(dt) {
                 if (Math.hypot(wx - pos.x, my - pos.y) < 45) { inBowl = true; break; }
               }
             }
+            if (!inBowl && my < H * 0.40) {
+              game.careHintText = 'Tap the floor or a food bowl to place food';
+              game.careHintUntil = game.time + 3;
+            } else if (!game.isNight) {
             game.placedFood = { x: wx, y: my, inBowl };
-            ai.targetX = Math.max(50, Math.min(HOME_TOTAL_W - 160, wx));
-            ai.targetY = Math.max(270, Math.min(H * 0.63, my));
+            ai.targetX = Math.max(35, Math.min(HOME_TOTAL_W - 35, wx));
+            ai.targetY = Math.max(240, Math.min(H - 95, my - 10));
             ai._queuedBehavior = 'eating';
             ai._pendingCredit = 'feed';
             ai._pendingCreditAmount = inBowl ? 2 : 1;
@@ -960,6 +901,7 @@ function drawCare(dt) {
             else addFloat(wx, my - 25, 'Food placed!', '#f87');
             sfxClick();
             game.careMode = null;
+            }
           } else if (game.careMode === 'brush') {
             addFloat(wx, my - 20, 'Hold & move over your cat to brush!', '#b8f');
           } else if (game.careMode === 'play') {
@@ -975,8 +917,6 @@ function drawCare(dt) {
             sfxClick();
             game.careMode = null;
           }
-        } else if (isCatSad()) {
-          game.catAI.emote = { icon: '😿', timer: 1.5 };
         } else {
           const ai = game.catAI;
           const distToCat = Math.hypot(wx - ai.x, my - ai.y);
@@ -993,7 +933,7 @@ function drawCare(dt) {
             }
             mouse.clicked = false;
           } else {
-          const boxes = getFurnitureHitboxes();
+          const boxes = getFurnitureHitboxes().slice().reverse();
           let clickedItem = null;
           for (const box of boxes) {
             if (wx >= box.x && wx <= box.x + box.w && my >= box.y && my <= box.y + box.h) {
