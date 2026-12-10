@@ -85,6 +85,42 @@ test('a press that starts in empty space does not pick up furniture en route', a
   expect(await position(page, 'catbed_green')).toEqual({x:450, y:350});
 });
 
+test('furniture can be dragged while a care mode is active', async ({page}) => {
+  await ready(page);
+  await click(page, 117, 542);
+  await expect.poll(() => page.evaluate(() => game.careMode)).toBe('feed');
+  await drag(page, 450, 345, 600, 375);
+  await expect.poll(() => position(page, 'catbed_green')).toMatchObject({x:expect.closeTo(600, -1), y:expect.closeTo(380, -1)});
+  await expect.poll(() => page.evaluate(() => game.dragging)).toBeNull();
+  expect(await page.evaluate(() => game.careMode)).toBe('feed');
+  await click(page, 740, 450);
+  await expect.poll(() => page.evaluate(() => game.careMode)).toBeNull();
+  await click(page, 343, 542);
+  await expect.poll(() => page.evaluate(() => game.careMode)).toBe('brush');
+  await drag(page, 600, 375, 450, 345);
+  await expect.poll(() => position(page, 'catbed_green')).toMatchObject({x:expect.closeTo(450, -1), y:expect.closeTo(350, -1)});
+  expect(await page.evaluate(() => game.careMode)).toBe('brush');
+});
+
+test('brushing the cat still takes priority over furniture underneath', async ({page}) => {
+  await ready(page);
+  await page.evaluate(() => { game.catAI.x = 450; game.catAI.y = 345; });
+  await click(page, 343, 542);
+  await expect.poll(() => page.evaluate(() => game.careMode)).toBe('brush');
+  const a = await point(page, 450, 345), b = await point(page, 480, 345);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  for (let i = 0; i < 4; i++) {
+    await page.mouse.move(b.x, b.y);
+    await page.waitForTimeout(40);
+    await page.mouse.move(a.x, a.y);
+    await page.waitForTimeout(40);
+  }
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => game.care.brush)).toBeGreaterThan(0);
+  expect(await position(page, 'catbed_green')).toEqual({x:450, y:350});
+});
+
 test('touch tap feeds into a blue bowl and touch drag moves furniture in a scaled canvas', async ({browser}) => {
   const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: {width: 390, height: 844} });
   const page = await context.newPage();
@@ -103,6 +139,16 @@ test('touch tap feeds into a blue bowl and touch drag moves furniture in a scale
     await session.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
     await expect.poll(() => position(page, 'catbed_green')).toMatchObject({x:expect.closeTo(600, -1), y:expect.closeTo(380, -1)});
     await expect.poll(() => page.evaluate(() => game.dragging)).toBeNull();
+    p = await point(page, 343, 542);
+    await page.touchscreen.tap(p.x, p.y);
+    await expect.poll(() => page.evaluate(() => game.careMode)).toBe('brush');
+    await session.send('Input.dispatchTouchEvent', {type:'touchStart', touchPoints:[{...b,id:2}]});
+    await page.waitForTimeout(50);
+    await session.send('Input.dispatchTouchEvent', {type:'touchMove', touchPoints:[{...a,id:2}]});
+    await page.waitForTimeout(50);
+    await session.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
+    await expect.poll(() => position(page, 'catbed_green')).toMatchObject({x:expect.closeTo(450, -1), y:expect.closeTo(350, -1)});
+    expect(await page.evaluate(() => game.careMode)).toBe('brush');
   } finally {
     await context.close();
   }

@@ -119,7 +119,7 @@ function updateCare(dt) {
   }
 
   // Brush the cat — hold & move back and forth over the cat (mouse interaction)
-  if (game.screen === 'care' && game.careMode === 'brush') {
+  if (game.screen === 'care' && game.careMode === 'brush' && !game.dragging) {
     const ai = game.catAI;
     const hsx = game.homeScrollX || 0;
     const wx = mouse.x + hsx;
@@ -760,9 +760,14 @@ function drawCare(dt) {
     // Acquire once at the actual down point, even if down/move/up happened
     // between frames. A tap never moves the item or consumes its click.
     const THROWABLE_TOYS = ['yarn', 'bell', 'mousetoy', 'fish_toy', 'crinkle_ball', 'bouncy_ball', 'catnip_mouse'];
+    // Care actions use taps (or a brush gesture starting on the cat). A drag
+    // starting on furniture should still work without cancelling that mode.
+    const brushingCat = press && game.careMode === 'brush' &&
+      Math.hypot(press.x + press.scroll - game.catAI.x, press.y - game.catAI.y) < 70;
+    const canMoveInCareMode = press && press.moved && !game.brushGrab && !brushingCat;
     if (press && !press.handled && !press.pan && !press.cancelled &&
         (mouse.down || press.moved) && !game.dragging && !game.laserActive &&
-        !game.throwGrab && !game.careMode && !game.scoopDragging && !game.litterCleaning &&
+        !game.throwGrab && (!game.careMode || canMoveInCareMode) && !game.scoopDragging && !game.litterCleaning &&
         !isCareControlAt(press.x, press.y)) {
       const startX = press.x + press.scroll, startY = press.y;
       const boxes = getFurnitureHitboxes().slice().reverse();
