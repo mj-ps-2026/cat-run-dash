@@ -30,7 +30,7 @@ function updateCare(dt) {
   // During night, send cats to sleep spots (or sleep in place)
   if (game.isNight) {
     const ai = game.catAI;
-    if (ai.state !== 'sleeping' && ai.state !== 'walking') {
+    if (ai.state !== 'sleeping' && ai.state !== 'walking' && !isPottyTrip(ai)) {
       const spot = getRandomSleepSpot();
       if (spot) {
         ai.targetX = spot.x;
@@ -1077,7 +1077,8 @@ function drawCare(dt) {
 
 function checkGrowth() {
   const allDone = ACTIVITIES.every(a => game.care[a] >= MAX_PER_ACTIVITY);
-  if (allDone) {
+  // Let a completed meal's potty trip finish before growth can launch a chase.
+  if (allDone && !game.catAI._poopCountPending) {
     if (getCurrentCat() && getCurrentStage() < 3) {
       setTimeout(() => {
         game.currentCat.stage++;
@@ -1141,13 +1142,16 @@ function buyItem(item) {
   }
 
   if (item.cat === 'food') {
-    // Food: consumable, apply feed + show in home
+    // Store food is consumed immediately, so it needs the same potty trip
+    // as food finished in the home, independent of the amount of credit.
+    queueCatPotty();
     const amount = item.effect.amount;
     const prev = game.care.feed;
     game.care.feed = Math.min(MAX_PER_ACTIVITY, game.care.feed + amount);
     const gained = game.care.feed - prev;
     addFloat(400, 200, `+${gained} Feed!`, '#4a9', { screen: true });
     if (game.care.feed >= MAX_PER_ACTIVITY) setTimeout(() => sfxComplete(), 200);
+    saveGame();
     checkGrowth();
   } else if (item.cat === 'toys') {
     // Toys: give play bonus AND persist at home
