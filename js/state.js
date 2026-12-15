@@ -189,6 +189,8 @@ function saveGame() {
     const data = {};
     SAVE_FIELDS.forEach(k => { data[k] = game[k]; });
     data.screen = game.screen;
+    // Preserve completed meals awaiting a potty visit, not transient AI motion.
+    data.pottyPending = game.currentCat ? (game.catAI._poopCountPending || 0) : 0;
     // Don't save mid-chase or mid-walk — save as care screen
     if (data.screen === 'walk' || data.screen === 'chase' || data.screen === 'backyard' || data.screen === 'timeout' || data.screen === 'dressing' || data.screen === 'travel') data.screen = 'care';
     localStorage.setItem(SAVE_KEY, JSON.stringify(data));
@@ -238,7 +240,12 @@ function loadGame() {
       game.screen = 'title';
     }
     // Init cat behavior AI if we have a cat
-    if (game.currentCat !== null) initCatAI();
+    if (game.currentCat !== null) {
+      initCatAI();
+      if (Number.isSafeInteger(data.pottyPending) && data.pottyPending > 0) {
+        game.catAI._poopCountPending = data.pottyPending;
+      }
+    }
     if (typeof fixFurniturePositionsOutOfUI === 'function') fixFurniturePositionsOutOfUI();
     return true;
   } catch (e) { return false; }

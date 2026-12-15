@@ -190,6 +190,35 @@ function getRandomSleepSpot() {
   return { x: pos.x, y: pos.y + (pick.startsWith('hammock') ? 30 : 0) };
 }
 
+// A meal creates one potty need, regardless of the number of feed credits.
+function queueCatPotty(ai = game.catAI) {
+  ai._poopCountPending = (ai._poopCountPending || 0) + 1;
+}
+
+function isPottyTrip(ai) {
+  return ai.state === 'pooping' || (ai.state === 'walking' && ai._queuedBehavior === 'pooping');
+}
+
+function litterPottyTarget() {
+  const p = getFurnitureXY('litterbox');
+  // Use the inside of the movable box, not the generic furniture walk band.
+  return { x: Math.max(35, Math.min(HOME_TOTAL_W - 35, p.x)), y: p.y + 10 };
+}
+
+function startPottyTrip(ai) {
+  ai._poopInLitterbox = game.furniture.includes('litterbox');
+  const target = ai._poopInLitterbox ? litterPottyTarget() : {
+    x: 80 + Math.random() * (HOME_TOTAL_W - 160),
+    y: 285 + Math.random() * (H * 0.63 - 295),
+  };
+  ai.targetX = target.x;
+  ai.targetY = target.y;
+  ai._queuedBehavior = 'pooping';
+  ai.state = 'walking';
+  ai.stateTimer = 99;
+  ai.nextStateTimer = 99;
+}
+
 function spawnCatPoop(ai) {
   if (ai._poopInLitterbox && game.furniture.includes('litterbox')) {
     const p = getFurnitureXY('litterbox');
@@ -202,7 +231,10 @@ function spawnCatPoop(ai) {
     game.floorPoops.push({ x: ai.x, y: ai.y + 10, id: game._poopUid });
     addFloat(ai.x, ai.y - 38, '💩', '#654');
   }
+  // Only consume the need once the cat actually finishes its business.
+  ai._poopCountPending = Math.max(0, (ai._poopCountPending || 0) - 1);
   ai._poopInLitterbox = false;
+  saveGame();
 }
 
 function initCatAI() {
@@ -216,6 +248,9 @@ function initCatAI() {
   ai.facing = 1;
   ai.purring = false;
   ai.zzz = 0;
+  ai._pendingCredit = null;
+  ai._pendingCreditAmount = 1;
+  ai._queuedBehavior = 'idle';
   ai._poopCountPending = 0;
   ai._poopInLitterbox = false;
 }
@@ -223,6 +258,30 @@ function initCatAI() {
 function updateCatAI(dt) {
   const ai = game.catAI;
   const currentStage = getCurrentStage();
+  const chasing = game.laserActive || (game.thrownToy && !game.thrownToy.settled) || game.throwGrab;
+
+  // The chill zone confines walking to the bedroom. Pause rather than
+  // losing a pending trip or depositing waste in a different room remotely.
+  if (game.screen === 'timeout' && isPottyTrip(ai)) {
+    ai.state = 'idle';
+    ai._queuedBehavior = 'idle';
+    ai.stateTimer = ai.nextStateTimer = 0;
+  }
+  if (game.screen === 'care' && !chasing && !game.brushGrab) {
+    // Resume an interrupted trip (or a store meal's trip) once the cat is free.
+    if (!game.isNight && ai._poopCountPending > 0 && !isPottyTrip(ai) &&
+        !ai._pendingCredit && ai.state !== 'eating') {
+      startPottyTrip(ai);
+    }
+    if (isPottyTrip(ai)) {
+      const hasLitter = game.furniture.includes('litterbox');
+      const target = hasLitter ? litterPottyTarget() : null;
+      if (hasLitter !== ai._poopInLitterbox ||
+          (target && Math.hypot(target.x - ai.targetX, target.y - ai.targetY) > 1)) {
+        startPottyTrip(ai);
+      }
+    }
+  }
 
   // Blink
   ai.blinkTimer -= dt;
@@ -250,8 +309,7 @@ function updateCatAI(dt) {
     const dx = ai.targetX - ai.x;
     const dy = ai.targetY - ai.y;
     const dist = Math.hypot(dx, dy);
-    const chasing = game.laserActive || (game.thrownToy && !game.thrownToy.settled) || game.throwGrab;
-    if (dist < 5 && !chasing) {
+    if (dist <= 5 && !chasing) {
       // Arrived — start the queued behavior
       ai.x = ai.targetX;
       ai.y = ai.targetY;
@@ -276,6 +334,9 @@ function updateCatAI(dt) {
       } else {
         speed = 35 * STAGE_SCALE[currentStage];
       }
+      // A six-room house can otherwise take a sad kitten several minutes
+      // to cross. Potty trips are urgent; ordinary walking is unchanged.
+      if (isPottyTrip(ai)) speed = Math.max(speed, 220);
       const step = Math.min(dist, speed * dt);
       ai.x += (dx / dist) * step;
       ai.y += (dy / dist) * step;
@@ -301,8 +362,11 @@ function updateCatAI(dt) {
     }
 
     if (ai.nextStateTimer <= 0) {
-      // Award pending care credit when activity finishes
-      if (ai._pendingCredit) {
+      // Eating itself creates the need, even if no feed credit is awarded
+      // (e.g. the cat visits a bowl on its own).
+      if (ai.state === 'eating') queueCatPotty(ai);
+      // Never credit an interrupted meal for a different behavior.
+      if (ai._pendingCredit && (ai._pendingCredit !== 'feed' || ai.state === 'eating')) {
         const act = ai._pendingCredit;
         const amount = ai._pendingCreditAmount || 1;
         const prev = game.care[act];
@@ -322,11 +386,12 @@ function updateCatAI(dt) {
         ai._pendingCreditAmount = 1;
         if (act === 'feed') {
           game.placedFood = null;
-          ai._poopCountPending = (ai._poopCountPending || 0) + 1;
         }
       }
+      if (ai.state === 'eating') saveGame();
       if (ai.state === 'pooping') {
         spawnCatPoop(ai);
+        if (!ai._poopCountPending) checkGrowth();
       }
       pickNextBehavior(ai);
     }
@@ -351,33 +416,21 @@ function maybeEmote(ai) {
 }
 
 function pickNextBehavior(ai) {
-  if ((ai._poopCountPending | 0) > 0) {
-    ai._poopCountPending--;
-    const hasLitter = game.furniture.includes('litterbox');
-    ai._poopInLitterbox = hasLitter;
-    let tx, ty;
-    if (hasLitter) {
-      const p = getFurnitureXY('litterbox');
-      tx = p.x;
-      ty = Math.min(p.y + 10, H * 0.63);
-    } else {
-      tx = 80 + Math.random() * (HOME_TOTAL_W - 160);
-      ty = 285 + Math.random() * (H * 0.63 - 295);
-    }
-    ai.targetX = tx;
-    ai.targetY = ty;
-    ai._queuedBehavior = 'pooping';
-    const dist = Math.hypot(ai.targetX - ai.x, ai.targetY - ai.y);
-    if (dist > 15) {
-      ai.state = 'walking';
-      ai.stateTimer = 99;
-    } else {
-      const dur = BEHAVIOR_DURATION.pooping;
-      ai.state = 'pooping';
-      ai.stateTimer = dur[0] + Math.random() * (dur[1] - dur[0]);
-      maybeEmote(ai);
-    }
-    ai.nextStateTimer = ai.stateTimer + 0.5;
+  if (game.screen === 'care' && !game.isNight && ai._poopCountPending > 0) {
+    startPottyTrip(ai);
+    return;
+  }
+  // If play, brushing, or sleep interrupted a placed meal, return to the
+  // actual food instead of granting feed credit or silently abandoning it.
+  if (game.screen === 'care' && !game.isNight && game.placedFood) {
+    const food = game.placedFood;
+    ai.targetX = Math.max(35, Math.min(HOME_TOTAL_W - 35, food.x));
+    ai.targetY = Math.max(240, Math.min(H - 95, food.y - 10));
+    ai._queuedBehavior = 'eating';
+    ai._pendingCredit = 'feed';
+    ai._pendingCreditAmount = food.inBowl ? 2 : 1;
+    ai.state = 'walking';
+    ai.stateTimer = ai.nextStateTimer = 99;
     return;
   }
 
